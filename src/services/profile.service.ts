@@ -1,4 +1,8 @@
+import { toIsoDate } from '@/helpers';
 import ProfileModel from '@/models/profile.model';
+import AuthService from '@/services/auth.service';
+import HttpService from '@/services/http.service';
+import type { AuthSession } from '@/stores/auth.store';
 
 export interface SigninPayload {
   email: string;
@@ -7,10 +11,6 @@ export interface SigninPayload {
 
 export interface ResetPayload {
   email: string;
-}
-
-export interface PasswordPayload {
-  password: string;
 }
 
 export interface ApplyPayload {
@@ -22,39 +22,36 @@ export interface ProfileFormPayload {
   email: string;
   phone?: string;
   whatsapp?: boolean;
-  dob?: string;
+  dob?: string; // DDMMYYYY
   gender?: ProfileModel['gender'] | '';
 }
 
-export interface ConfirmSignupPayload {
-  code: string;
-}
-
 export interface AuthResponse {
-  token: string;
+  session: AuthSession;
   profile: ProfileModel;
 }
 
-/**
- * Mocked sign-up confirmation codes. Any code other than `success` or
- * `expired` behaves like `invalid`.
- */
-export const MOCK_CONFIRMATION_CODES = {
-  success: '123456',
-  expired: '000000',
-  invalid: '111111',
-} as const;
+// POST /profile body
+export interface SignupDto {
+  name: string;
+  email: string;
+  phone?: string;
+  isWhatsapp?: boolean;
+  dob?: string; // YYYY-MM-DD
+  gender?: NonNullable<ProfileModel['gender']>;
+}
 
-/**
- * Cognito exception names, as Amplify exposes them on `error.name`.
- * The mock throws the same names so screens won't change when Amplify
- * replaces it.
- */
-export const EXPIRED_CODE_ERROR = 'ExpiredCodeException';
-export const CODE_MISMATCH_ERROR = 'CodeMismatchException';
-
-const authError = (name: string, message: string) =>
-  Object.assign(new Error(message), { name });
+// maps the sign-up form to the API's `POST /profile` body
+export function toSignupDto(form: ProfileFormPayload): SignupDto {
+  return {
+    name: form.name.trim(),
+    email: form.email.trim(),
+    phone: form.phone?.trim(),
+    isWhatsapp: !!form.whatsapp,
+    dob: form.dob ? toIsoDate(form.dob) : undefined,
+    gender: form.gender,
+  };
+}
 
 const mockProfile: ProfileModel = {
   id: '1',
@@ -70,7 +67,15 @@ const mockProfile: ProfileModel = {
 const ProfileService = {
   signin: async (_data: SigninPayload): Promise<AuthResponse> => {
     await new Promise((resolve) => setTimeout(resolve, 1500));
-    return { token: 'mock-token-abc123', profile: mockProfile };
+    return {
+      session: {
+        accessToken: 'mock-access-token',
+        idToken: 'mock-id-token',
+        refreshToken: 'mock-refresh-token',
+        expiresAt: Date.now() + 60 * 60 * 1000,
+      },
+      profile: mockProfile,
+    };
   },
 
   get: async (): Promise<ProfileModel> => {
@@ -87,30 +92,13 @@ const ProfileService = {
     await new Promise((resolve) => setTimeout(resolve, 1500));
   },
 
-  setPassword: async (_data: PasswordPayload): Promise<void> => {
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-  },
-
-  signup: async (data: ProfileFormPayload): Promise<AuthResponse> => {
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-    return {
-      token: 'mock-token-abc123',
-      profile: { ...mockProfile, name: data.name, email: data.email },
-    };
-  },
-
-  confirmSignup: async ({ code }: ConfirmSignupPayload): Promise<void> => {
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    if (code === MOCK_CONFIRMATION_CODES.success) return;
-    if (code === MOCK_CONFIRMATION_CODES.expired) {
-      throw authError(EXPIRED_CODE_ERROR, 'Confirmation code has expired.');
-    }
-    throw authError(CODE_MISMATCH_ERROR, 'Invalid confirmation code.');
-  },
-
-  resendSignupCode: async (): Promise<void> => {
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-  },
+  /**
+   * Creates the API profile for the signed-in Cognito user
+   *
+   * The API takes the user's Cognito id (`sub`) from the token
+   */
+  signup: (form: ProfileFormPayload) =>
+    HttpService.post<ProfileModel>('/profile', toSignupDto(form)),
 
   apply: async (_data: ApplyPayload): Promise<ProfileModel> => {
     await new Promise((resolve) => setTimeout(resolve, 2000));
@@ -118,7 +106,7 @@ const ProfileService = {
   },
 
   signout: async (): Promise<void> => {
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await AuthService.signOut();
   },
 };
 

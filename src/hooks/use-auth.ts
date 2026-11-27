@@ -1,15 +1,15 @@
 import { useAuthStore } from '@/stores/auth.store';
 
 export function useAuth() {
-  const token = useAuthStore((s) => s.token);
+  const session = useAuthStore((s) => s.session);
   const hydrated = useAuthStore((s) => s._hasHydrated);
-  const signIn = useAuthStore((s) => s.signIn);
+  const setSession = useAuthStore((s) => s.setSession);
   const signOut = useAuthStore((s) => s.signOut);
   return {
-    isSignedIn: !!token,
+    isSignedIn: !!session,
     isHydrating: !hydrated,
-    token,
-    signIn,
+    session,
+    setSession,
     signOut,
   };
 }

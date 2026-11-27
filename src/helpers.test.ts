@@ -1,7 +1,13 @@
 import { describe, expect, it } from '@jest/globals';
 
 import { END_OF_DAY, START_OF_DAY } from './constants';
-import { formatCountdown, timeOf, toIsoDateTime, withTime } from './helpers';
+import {
+  formatCountdown,
+  timeOf,
+  toIsoDate,
+  toIsoDateTime,
+  withTime,
+} from './helpers';
 
 // 18/11/2026 14:37:12.345, local time.
 const DATE = new Date(2026, 10, 18, 14, 37, 12, 345);
@@ -67,5 +73,27 @@ describe('formatCountdown', () => {
 
   it('rounds partial seconds up', () => {
     expect(formatCountdown(59.2)).toBe('1:00');
+  });
+});
+
+describe('toIsoDate', () => {
+  it('converts DDMMYYYY to YYYY-MM-DD', () => {
+    expect(toIsoDate('15051990')).toBe('1990-05-15');
+    expect(toIsoDate('01012000')).toBe('2000-01-01');
+  });
+
+  it('rejects incomplete input', () => {
+    expect(toIsoDate('')).toBeUndefined();
+    expect(toIsoDate('1505199')).toBeUndefined();
+    expect(toIsoDate('15/05/1990')).toBeUndefined();
+  });
+
+  it('rejects dates that do not exist', () => {
+    expect(toIsoDate('31022000')).toBeUndefined();
+    expect(toIsoDate('29022001')).toBeUndefined();
+  });
+
+  it('accepts leap days', () => {
+    expect(toIsoDate('29022000')).toBe('2000-02-29');
   });
 });

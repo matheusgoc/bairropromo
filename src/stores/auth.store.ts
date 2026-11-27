@@ -2,29 +2,37 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
+export interface AuthSession {
+  accessToken: string; // authorization token
+  idToken: string; // authentication token used to request API
+  refreshToken: string; // refresh token
+  expiresAt: number; // milliseconds
+}
+
 interface AuthState {
-  token: string | null;
+  session: AuthSession | null;
   _hasHydrated: boolean;
   setHasHydrated: (v: boolean) => void;
-  signIn: (token: string) => void;
+  setSession: (session: AuthSession) => void;
   signOut: () => void;
 }
 
 export const useAuthStore = create<AuthState>()(
   persist(
     (set) => ({
-      token: null,
+      session: null,
       _hasHydrated: false,
       setHasHydrated: (v) => set({ _hasHydrated: v }),
-      signIn: (token) => set({ token }),
-      signOut: () => set({ token: null }),
+      setSession: (session) => set({ session }),
+      signOut: () => set({ session: null }),
     }),
     {
       name: '@auth',
       storage: createJSONStorage(() => AsyncStorage),
+      partialize: ({ session }) => ({ session }),
       onRehydrateStorage: () => (state) => state?.setHasHydrated(true),
     },
   ),
 );
 
-export const getAuthToken = () => useAuthStore.getState().token;
+export const getAuthToken = () => useAuthStore.getState().session?.idToken;

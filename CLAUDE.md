@@ -78,6 +78,7 @@ Import navigation APIs (`ThemeProvider`, `DefaultTheme`, `DarkTheme`, etc.) from
 | Date / time pickers    | `react-native-paper-dates`                            |
 | QR codes               | `react-native-qrcode-svg`                             |
 | Confirmation codes     | `react-native-confirmation-code-field`                |
+| Auth (Cognito)         | `aws-amplify` (+ `@aws-amplify/react-native`)         |
 | Icons                  | `@expo/vector-icons` (Material Design icons)          |
 | Haptics                | `expo-haptics`                                        |
 
@@ -92,7 +93,13 @@ Main tabs: **Offer**, **Place**, **Profile**. The Profile tab contains nested bu
 Ten-screen sequence shown only on first launch:
 `welcome → call → gate → signin → reset → signup → password → confirmation → apply → success`
 
-`onboard-confirmation` takes the 6-digit email code (Cognito sign-up confirmation, mocked for now in `ProfileService.confirmSignup`: `123456` succeeds, `000000` is expired, anything else is invalid).
+Sign-up runs through Cognito (Amplify Auth), then the API:
+
+1. `onboard-signup` saves the form in `signup.store` (persisted, so an interrupted sign-up resumes filled). No network call.
+2. `onboard-password` calls `AuthService.signUp` (name, email, password only; the password is never stored). Cognito emails a 6-digit code.
+3. `onboard-confirmation` calls `confirmSignUp`, then `autoSignIn`, stores the session in `auth.store`, then `POST /profile` with the stored form, and moves to `onboard-apply`.
+
+Amplify's auto sign-in only lasts 3 minutes after `signUp`, in the same app session. A later confirmation sends the user to `onboard-signin`, and the form stays in `signup.store` until the profile exists.
 
 ### Services (`src/services/`)
 
@@ -100,7 +107,8 @@ Thin business-logic layer consumed by React Query hooks:
 
 - `place.service.ts`, `offer.service.ts`, `location.service.ts` — CRUD for business entities
 - `category.service.ts` — place categories from the API (`GET /categories`)
-- `profile.service.ts` — user profile
+- `auth.service.ts` — Cognito via Amplify Auth (sign-up, confirmation, auto sign-in, session, sign-out). The only module that imports `aws-amplify`
+- `profile.service.ts` — user profile; `signup` calls `POST /profile`
 - `alert.service.ts`, `toast.service.ts` — native UI helpers
 
 ### Data Models (`src/models/`)
@@ -110,11 +118,24 @@ TypeScript interfaces for all domain objects: `profile`, `place`, `offer`, `plac
 ### Custom Hooks (`src/hooks/`)
 
 - `use-first-launch` — AsyncStorage flag that gates the onboarding flow
-- `use-auth` — authentication state (`{ isSignedIn }`)
+- `use-auth` — authentication state (`{ isSignedIn, session, setSession, signOut }`)
 - `use-app-theme` — project-scoped wrapper around `useTheme()`
 - `use-place-image-upload` — image picker + upload for place photos
 - `use-snackbar` — imperative snackbar API
 - `use-countdown` — seconds countdown with `restart()` (e.g. resend-code timers)
+
+### State (`src/stores/`)
+
+Zustand stores, persisted to AsyncStorage where noted:
+
+- `auth.store` (persisted) — the Cognito session: access, ID and refresh tokens and `expiresAt`. `http.service` sends the **ID token**, since the API's Cognito authorizer only accepts ID tokens
+- `signup.store` (persisted) — the sign-up form until the API profile exists, plus the email awaiting its code
+- `app.store` (persisted) — first-launch flag
+- `subscription.store` — the profile's subscription status
+
+### Environment
+
+`.env` (see `.env.example`): `EXPO_PUBLIC_API_BASE_URL`, `EXPO_PUBLIC_COGNITO_USER_POOL_ID`, `EXPO_PUBLIC_COGNITO_CLIENT_ID` (bp-api's CDK outputs `UserPoolId` / `UserPoolClientId`). Amplify is configured in `src/amplify.ts`, imported first by the root layout.
 
 ### Form Pattern
 

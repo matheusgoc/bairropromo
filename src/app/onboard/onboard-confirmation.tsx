@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { FC } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
@@ -10,49 +10,125 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import CodeInput from '@/components/form/code-input';
 import { formatCountdown } from '@/helpers';
 import useAppTheme from '@/hooks/use-app-theme';
+import { useAuth } from '@/hooks/use-auth';
 import { useCountdown } from '@/hooks/use-countdown';
+import ProfileModel from '@/models/profile.model';
 import AlertService from '@/services/alert.service';
-import ProfileService, {
-  ConfirmSignupPayload,
+import AuthService, {
+  CODE_MISMATCH_ERROR,
   EXPIRED_CODE_ERROR,
-} from '@/services/profile.service';
+} from '@/services/auth.service';
+import { HttpError } from '@/services/http.service';
+import ProfileService from '@/services/profile.service';
 import ToastService from '@/services/toast.service';
+import { useSignupStore } from '@/stores/signup.store';
 import { DefaultTheme } from '@/types';
 
 const CODE_LENGTH = 6;
 const RESEND_AFTER_SECONDS = 60;
 
+interface CodeForm {
+  code: string;
+}
+
 const OnboardConfirmation: FC = () => {
   const theme = useAppTheme();
   const styles = useStyles(theme);
+  const queryClient = useQueryClient();
+  const { setSession } = useAuth();
   const { remaining, isDone, restart } = useCountdown(RESEND_AFTER_SECONDS);
 
-  const { control, handleSubmit, resetField } = useForm<ConfirmSignupPayload>({
+  const form = useSignupStore((s) => s.form);
+  const setPendingEmail = useSignupStore((s) => s.setPendingEmail);
+  const clearSignup = useSignupStore((s) => s.clear);
+
+  const { control, handleSubmit, resetField } = useForm<CodeForm>({
     defaultValues: { code: '' },
   });
   const code = useWatch({ control, name: 'code' });
 
   const clearCode = () => resetField('code');
 
+  const missingForm = () => {
+    ToastService.error('Preencha seus dados novamente.');
+    router.back();
+  };
+
+  const finish = (profile?: ProfileModel) => {
+    if (profile) queryClient.setQueryData(['profile'], profile);
+    clearSignup();
+    ToastService.success('Seu cadastro foi realizado com sucesso!');
+    router.push('/onboard/onboard-apply');
+  };
+
+  // Runs once the user is signed in: the API needs the Cognito token.
+  const createProfile = useMutation({
+    mutationFn: ProfileService.signup,
+    onSuccess: (profile) => finish(profile),
+    onError: (error) => {
+      // 409: the profile already exists (e.g. an earlier retry got through).
+      if (error instanceof HttpError && error.status === 409) {
+        finish();
+        return;
+      }
+      ToastService.error(
+        'Não foi possível concluir seu cadastro.',
+        'Tente novamente.',
+      );
+    },
+  });
+
   const resend = useMutation({
-    mutationFn: ProfileService.resendSignupCode,
+    mutationFn: AuthService.resendSignUpCode,
   });
 
   const confirm = useMutation({
-    mutationFn: (data: ConfirmSignupPayload) =>
-      ProfileService.confirmSignup(data),
-    onSuccess: () => {
-      ToastService.success('Seu cadastro foi realizado com sucesso!');
-      router.push('/onboard/onboard-apply');
+    mutationFn: async ({
+      email,
+      code: confirmationCode,
+    }: CodeForm & { email: string }) => {
+      const { autoSignIn } = await AuthService.confirmSignUp({
+        email,
+        code: confirmationCode,
+      });
+      if (!autoSignIn) return null;
+      try {
+        return await AuthService.autoSignIn();
+      } catch {
+        // Confirmed but not signed in: same as auto sign-in being gone.
+        return null;
+      }
     },
-    onError: (error) => {
+    onSuccess: (session) => {
+      setPendingEmail(null);
+      if (!session) {
+        // Auto sign-in only lasts 3 minutes after sign-up, in this app
+        // session. The form stays stored, so sign-in can finish the profile.
+        ToastService.success(
+          'E-mail confirmado!',
+          'Entre com sua senha para continuar.',
+        );
+        router.push('/onboard/onboard-signin');
+        return;
+      }
+      setSession(session);
+      if (form) createProfile.mutate(form);
+      else missingForm();
+    },
+    onError: (error, { email }) => {
       clearCode();
-      if (error.name !== EXPIRED_CODE_ERROR) {
+      if (error.name === CODE_MISMATCH_ERROR) {
         ToastService.error('Código inválido. Verifique e tente novamente.');
         return;
       }
-      // Cognito doesn't send a new code on its own: ask for one, then tell the customer.
-      resend.mutate(undefined, {
+      if (error.name !== EXPIRED_CODE_ERROR) {
+        ToastService.error(
+          'Não foi possível confirmar o código.',
+          'Tente novamente.',
+        );
+        return;
+      }
+      resend.mutate(email, {
         onSuccess: () => {
           AlertService.error(
             'Código expirado',
@@ -70,8 +146,9 @@ const OnboardConfirmation: FC = () => {
     },
   });
 
-  const onResend = () =>
-    resend.mutate(undefined, {
+  const onResend = () => {
+    if (!form) return missingForm();
+    resend.mutate(form.email, {
       onSuccess: () => {
         ToastService.success('Enviamos um novo código para o seu e-mail.');
         clearCode();
@@ -82,9 +159,17 @@ const OnboardConfirmation: FC = () => {
           'Não foi possível enviar um novo código. Tente novamente.',
         ),
     });
+  };
 
-  const isBusy = confirm.isPending || resend.isPending;
-  const submit = handleSubmit((data) => confirm.mutate(data));
+  const submit = handleSubmit(({ code: typed }) => {
+    if (!form) return missingForm();
+    confirm.mutate({ email: form.email, code: typed });
+  });
+
+  // Confirmed and signed in: the code is used, only the profile is left.
+  const isConfirmed = confirm.isSuccess && !!confirm.data;
+  const isBusy =
+    confirm.isPending || resend.isPending || createProfile.isPending;
 
   return (
     <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}>
@@ -97,15 +182,20 @@ const OnboardConfirmation: FC = () => {
 
         <View style={styles.content}>
           <Text variant="bodyLarge" style={styles.description}>
-            Digite o código de {CODE_LENGTH} dígitos que enviamos para o seu
-            e-mail.
+            Digite o código de {CODE_LENGTH} dígitos que enviamos para{' '}
+            {form?.email ? (
+              <Text style={styles.email}>{form.email}</Text>
+            ) : (
+              'o seu e-mail'
+            )}
+            .
           </Text>
 
           <CodeInput
             name="code"
             control={control}
             cellCount={CODE_LENGTH}
-            editable={!isBusy}
+            editable={!isBusy && !isConfirmed}
             onFulfill={() => submit()}
             rules={{
               validate: (value) =>
@@ -115,35 +205,48 @@ const OnboardConfirmation: FC = () => {
             testID="confirmation-code-input"
           />
 
-          <View style={styles.resend}>
-            {isDone ? (
-              <Button
-                mode="text"
-                icon="email-sync-outline"
-                onPress={onResend}
-                loading={resend.isPending}
-                disabled={isBusy}
-              >
-                Reenviar código
-              </Button>
-            ) : (
-              <Text variant="bodyMedium" style={styles.description}>
-                Reenviar código em {formatCountdown(remaining)}
-              </Text>
-            )}
-          </View>
+          {!isConfirmed && (
+            <View style={styles.resend}>
+              {isDone ? (
+                <Button
+                  mode="text"
+                  icon="email-sync-outline"
+                  onPress={onResend}
+                  loading={resend.isPending}
+                  disabled={isBusy}
+                >
+                  Reenviar código
+                </Button>
+              ) : (
+                <Text variant="bodyMedium" style={styles.description}>
+                  Reenviar código em {formatCountdown(remaining)}
+                </Text>
+              )}
+            </View>
+          )}
         </View>
       </KeyboardAwareScrollView>
       <View style={styles.buttons}>
-        <Button
-          mode="contained"
-          onPress={() => submit()}
-          loading={confirm.isPending}
-          disabled={code.length < CODE_LENGTH || isBusy}
-        >
-          Confirmar
-        </Button>
-        <Button onPress={() => router.back()} disabled={isBusy}>
+        {createProfile.isError ? (
+          <Button
+            mode="contained"
+            onPress={() => (form ? createProfile.mutate(form) : missingForm())}
+            loading={createProfile.isPending}
+            disabled={isBusy}
+          >
+            Tentar novamente
+          </Button>
+        ) : (
+          <Button
+            mode="contained"
+            onPress={() => submit()}
+            loading={confirm.isPending || createProfile.isPending}
+            disabled={code.length < CODE_LENGTH || isBusy || isConfirmed}
+          >
+            Confirmar
+          </Button>
+        )}
+        <Button onPress={() => router.back()} disabled={isBusy || isConfirmed}>
           Voltar
         </Button>
       </View>
@@ -164,6 +267,10 @@ const useStyles = (theme: DefaultTheme) =>
     },
     description: {
       color: theme.colors.onSurfaceVariant,
+    },
+    email: {
+      fontWeight: 'bold',
+      color: theme.colors.onSurface,
     },
     resend: {
       minHeight: 40,

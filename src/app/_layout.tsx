@@ -1,3 +1,6 @@
+// Configures Amplify (Cognito) before anything can call it.
+import '@/amplify';
+
 import {
   QueryClient,
   QueryClientProvider,

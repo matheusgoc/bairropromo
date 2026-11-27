@@ -1,7 +1,7 @@
 import { useMutation } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { FC, useMemo } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { StyleSheet, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { Button, Icon, Text } from 'react-native-paper';
@@ -9,8 +9,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import TextInput from '@/components/form/text-input';
 import useAppTheme from '@/hooks/use-app-theme';
-import ProfileService, { PasswordPayload } from '@/services/profile.service';
+import AlertService from '@/services/alert.service';
+import AuthService, {
+  INVALID_PASSWORD_ERROR,
+  USERNAME_EXISTS_ERROR,
+} from '@/services/auth.service';
 import ToastService from '@/services/toast.service';
+import { useSignupStore } from '@/stores/signup.store';
 import { DefaultTheme } from '@/types';
 
 interface PasswordForm {
@@ -18,20 +23,32 @@ interface PasswordForm {
   confirmPassword: string;
 }
 
+/** `required` criteria mirror the Cognito pool's password policy. */
 const CRITERIA = [
-  { label: 'Mínimo de 8 caracteres', test: (v: string) => v.length >= 8 },
+  {
+    label: 'Mínimo de 8 caracteres (obrigatório)',
+    test: (v: string) => v.length >= 8,
+    required: true,
+  },
   {
     label: 'Uma letra maiúscula (A-Z)',
     test: (v: string) => /[A-Z]/.test(v),
+    required: false,
   },
   {
-    label: 'Uma letra minúscula (a-z)',
+    label: 'Uma letra minúscula (a-z) (obrigatório)',
     test: (v: string) => /[a-z]/.test(v),
+    required: true,
   },
-  { label: 'Um número (0-9)', test: (v: string) => /[0-9]/.test(v) },
+  {
+    label: 'Um número (0-9)',
+    test: (v: string) => /[0-9]/.test(v),
+    required: false,
+  },
   {
     label: 'Um caractere especial (!@#$%...)',
     test: (v: string) => /[^A-Za-z0-9]/.test(v),
+    required: false,
   },
 ] as const;
 
@@ -54,32 +71,83 @@ const OnboardPassword: FC = () => {
   const theme = useAppTheme();
   const styles = useStyles(theme);
 
-  const { control, handleSubmit, watch } = useForm<PasswordForm>({
+  const { control, handleSubmit } = useForm<PasswordForm>({
     defaultValues: { password: '', confirmPassword: '' },
   });
 
-  const password = watch('password', '');
+  const password = useWatch({ control, name: 'password' });
+
+  const form = useSignupStore((s) => s.form);
+  const pendingEmail = useSignupStore((s) => s.pendingEmail);
+  const setPendingEmail = useSignupStore((s) => s.setPendingEmail);
 
   const criteriaResult = useMemo(
-    () => CRITERIA.map((c) => ({ label: c.label, met: c.test(password) })),
+    () =>
+      CRITERIA.map((c) => ({
+        label: c.label,
+        met: c.test(password),
+        required: c.required,
+      })),
     [password],
   );
 
   const metCount = criteriaResult.filter((c) => c.met).length;
-  const canSubmit = password.length >= 8 && metCount >= 4;
+  const requiredMet = criteriaResult.every((c) => c.met || !c.required);
+  const canSubmit = requiredMet && metCount >= 4;
 
   const strengthColor = getStrengthColor(metCount);
   const strengthLabel = getStrengthLabel(metCount);
 
-  const { mutate, isPending } = useMutation({
-    mutationFn: (data: PasswordPayload) => ProfileService.setPassword(data),
-    onSuccess: () => {
-      router.push('/onboard/onboard-confirmation');
+  const goToConfirmation = (email: string) => {
+    setPendingEmail(email);
+    router.push('/onboard/onboard-confirmation');
+  };
+
+  // Came back from the code screen: the Cognito account already exists and
+  // still waits for its code (Cognito keeps the first password).
+  const resendCode = useMutation({
+    mutationFn: AuthService.resendSignUpCode,
+    onSuccess: (_, email) => {
+      ToastService.success('Enviamos um novo código para o seu e-mail.');
+      goToConfirmation(email);
     },
-    onError: () => {
-      ToastService.error('Não foi possível definir a senha. Tente novamente.');
+    onError: () =>
+      AlertService.error('Não foi possível enviar o código. Tente novamente.'),
+  });
+
+  const signUp = useMutation({
+    mutationFn: AuthService.signUp,
+    onSuccess: (_, { email }) => goToConfirmation(email),
+    onError: (error) => {
+      if (error.name === USERNAME_EXISTS_ERROR) {
+        AlertService.error(
+          'Este e-mail já está cadastrado.',
+          'Entre na sua conta.',
+        );
+        router.push('/onboard/onboard-signin');
+        return;
+      }
+      if (error.name === INVALID_PASSWORD_ERROR) {
+        AlertService.error(
+          'Senha inválida.',
+          'Use ao menos 8 caracteres e uma letra minúscula.',
+        );
+        return;
+      }
+      AlertService.error('Não foi possível criar sua conta. Tente novamente.');
     },
   });
+
+  const onSubmit = ({ password: pw }: PasswordForm) => {
+    if (!form) {
+      ToastService.error('Preencha seus dados novamente.');
+      router.back();
+      return;
+    }
+    signUp.mutate({ name: form.name, email: form.email, password: pw });
+  };
+
+  const isPending = signUp.isPending || resendCode.isPending;
 
   return (
     <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}>
@@ -101,8 +169,9 @@ const OnboardPassword: FC = () => {
           control={control}
           rules={{
             required: 'Confirmação de senha não informada.',
-            validate: (value) =>
-              value === password || 'As senha e confirmação não coincidem.',
+            validate: (value, values) =>
+              value === values.password ||
+              'As senha e confirmação não coincidem.',
           }}
           label="Confirmar Senha"
           secureTextEntry
@@ -159,9 +228,7 @@ const OnboardPassword: FC = () => {
       <View style={styles.buttons}>
         <Button
           mode="contained"
-          onPress={() =>
-            handleSubmit(({ password: pw }) => mutate({ password: pw }))()
-          }
+          onPress={() => handleSubmit(onSubmit)()}
           disabled={!canSubmit || isPending}
           loading={isPending}
         >

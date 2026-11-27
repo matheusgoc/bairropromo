@@ -11,13 +11,13 @@ import ProfileService, { SigninPayload } from '@/services/profile.service';
 import ToastService from '@/services/toast.service';
 
 const OnboardSignin = () => {
-  const { signIn } = useAuth();
+  const { setSession } = useAuth();
   const { control, handleSubmit } = useForm<SigninPayload>();
 
   const { mutate, isPending } = useMutation({
     mutationFn: (data: SigninPayload) => ProfileService.signin(data),
-    onSuccess: ({ token }) => {
-      signIn(token);
+    onSuccess: ({ session }) => {
+      setSession(session);
       router.dismiss();
       setTimeout(() => router.push('/onboard/onboard-apply'), 0);
     },
