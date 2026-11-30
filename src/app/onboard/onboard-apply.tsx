@@ -1,7 +1,7 @@
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { FC, useState } from 'react';
-import { Controller, useForm } from 'react-hook-form';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { Pressable, View } from 'react-native';
 import {
   Button,
@@ -13,6 +13,7 @@ import {
 } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { profileQuery } from '@/hooks/use-profile';
 import { useSubscription } from '@/hooks/use-subscription';
 import ProfileService, { ApplyPayload } from '@/services/profile.service';
 import ToastService from '@/services/toast.service';
@@ -108,15 +109,23 @@ const PriceOptionCard: FC<PriceOptionCardProps> = ({
 
 const OnboardApply: FC = () => {
   const [dialogVisible, setDialogVisible] = useState(false);
+  const queryClient = useQueryClient();
   const { setStatus } = useSubscription();
 
-  const { control, handleSubmit, watch } = useForm<ApplyPayload>();
-  const plan = watch('plan');
+  const { control, handleSubmit } = useForm<ApplyPayload>();
+  const plan = useWatch({ control, name: 'plan' });
 
   const { mutate, isPending } = useMutation({
     mutationFn: (data: ApplyPayload) => ProfileService.apply(data),
     onSuccess: () => {
       setStatus('success');
+      // keep the cached profile in step,
+      // or entering the tabs would set the status back from it
+      queryClient.setQueryData(
+        profileQuery.queryKey,
+        (profile) =>
+          profile && { ...profile, subscriptionStatus: 'success' as const },
+      );
       router.push('/onboard/onboard-success');
     },
     onError: () =>

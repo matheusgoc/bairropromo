@@ -1,7 +1,7 @@
 import { useMutation } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { FC, useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { View } from 'react-native';
 import { Button, Dialog, Portal, Text } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -13,11 +13,11 @@ import ToastService from '@/services/toast.service';
 const OnboardReset: FC = () => {
   const [dialogVisible, setDialogVisible] = useState(false);
 
-  const { control, handleSubmit, watch } = useForm<ResetPayload>({
+  const { control, handleSubmit } = useForm<ResetPayload>({
     defaultValues: { email: '' },
   });
 
-  const email = watch('email', '');
+  const email = useWatch({ control, name: 'email' });
 
   const { mutate, isPending } = useMutation({
     mutationFn: (data: ResetPayload) => ProfileService.resetPassword(data),

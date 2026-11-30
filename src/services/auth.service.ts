@@ -3,6 +3,7 @@ import {
   confirmSignUp,
   fetchAuthSession,
   resendSignUpCode,
+  signIn,
   signOut,
   signUp,
 } from 'aws-amplify/auth';
@@ -15,6 +16,12 @@ export const USERNAME_EXISTS_ERROR = 'UsernameExistsException';
 export const INVALID_PASSWORD_ERROR = 'InvalidPasswordException';
 export const CODE_MISMATCH_ERROR = 'CodeMismatchException';
 export const EXPIRED_CODE_ERROR = 'ExpiredCodeException';
+export const NOT_AUTHORIZED_ERROR = 'NotAuthorizedException';
+export const USER_NOT_FOUND_ERROR = 'UserNotFoundException';
+export const TOO_MANY_REQUESTS_ERROR = 'TooManyRequestsException';
+export const LIMIT_EXCEEDED_ERROR = 'LimitExceededException';
+export const USER_ALREADY_AUTHENTICATED_ERROR =
+  'UserAlreadyAuthenticatedException';
 
 export interface SignUpPayload {
   name: string;
@@ -26,6 +33,22 @@ export interface ConfirmSignUpPayload {
   email: string;
   code: string;
 }
+
+export interface SignInPayload {
+  email: string;
+  password: string;
+}
+
+export type SignInResult =
+  | { isSignedIn: true; session: AuthSession }
+  | { isSignedIn: false; nextStep: 'CONFIRM_SIGN_UP' }; // the password is right but the email was never confirmed
+
+// name and email claims of the signed-in user's ID token
+export interface AuthIdentity {
+  name: string;
+  email: string;
+}
+
 const AuthService = {
   /**
    * Creates the Cognito account (UNCONFIRMED) and emails the confirmation code
@@ -74,6 +97,54 @@ const AuthService = {
     const { isSignedIn } = await autoSignIn();
     if (!isSignedIn) throw new Error('Auto sign-in did not complete.');
     return AuthService.getSession();
+  },
+
+  /**
+   * Signs in with email and password (Cognito USER_SRP_AUTH)
+   *
+   * An unconfirmed account is not an error:
+   * Amplify returns the CONFIRM_SIGN_UP step, and only after checking the password
+   */
+  signIn: async ({ email, password }: SignInPayload): Promise<SignInResult> => {
+    const attempt = () =>
+      signIn({
+        username: email.trim(),
+        password,
+        options: { authFlowType: 'USER_SRP_AUTH' },
+      });
+
+    let result: Awaited<ReturnType<typeof attempt>>;
+    try {
+      result = await attempt();
+    } catch (error) {
+      if ((error as Error).name !== USER_ALREADY_AUTHENTICATED_ERROR) {
+        throw error;
+      }
+      // stale Amplify tokens (e.g. the app's session was cleared): start over
+      await signOut();
+      result = await attempt();
+    }
+
+    if (result.isSignedIn) {
+      return { isSignedIn: true, session: await AuthService.getSession() };
+    }
+    if (result.nextStep.signInStep === 'CONFIRM_SIGN_UP') {
+      return { isSignedIn: false, nextStep: 'CONFIRM_SIGN_UP' };
+    }
+    // MFA, new password, reset password... the pool doesn't use them
+    throw new Error(`Unsupported sign-in step: ${result.nextStep.signInStep}`);
+  },
+
+  /**
+   * Name and email of the signed-in user, from the ID token (no network call)
+   */
+  getIdentity: async (): Promise<AuthIdentity> => {
+    const { tokens } = await fetchAuthSession();
+    const { name, email } = tokens?.idToken?.payload ?? {};
+    if (typeof name !== 'string' || typeof email !== 'string') {
+      throw new Error('ID token has no name or email.');
+    }
+    return { name, email };
   },
 
   /**

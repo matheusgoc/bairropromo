@@ -78,8 +78,9 @@ const OnboardPassword: FC = () => {
   const password = useWatch({ control, name: 'password' });
 
   const form = useSignupStore((s) => s.form);
+  const step = useSignupStore((s) => s.step);
   const pendingEmail = useSignupStore((s) => s.pendingEmail);
-  const setPendingEmail = useSignupStore((s) => s.setPendingEmail);
+  const setStep = useSignupStore((s) => s.setStep);
 
   const criteriaResult = useMemo(
     () =>
@@ -99,7 +100,7 @@ const OnboardPassword: FC = () => {
   const strengthLabel = getStrengthLabel(metCount);
 
   const goToConfirmation = (email: string) => {
-    setPendingEmail(email);
+    setStep('confirmation', email);
     router.push('/onboard/onboard-confirmation');
   };
 
@@ -142,6 +143,11 @@ const OnboardPassword: FC = () => {
     if (!form) {
       ToastService.error('Preencha seus dados novamente.');
       router.back();
+      return;
+    }
+    // an edited email (back on the sign-up form) starts a new account
+    if (step === 'confirmation' && pendingEmail === form.email) {
+      resendCode.mutate(form.email);
       return;
     }
     signUp.mutate({ name: form.name, email: form.email, password: pw });

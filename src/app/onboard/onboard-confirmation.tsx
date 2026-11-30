@@ -39,8 +39,13 @@ const OnboardConfirmation: FC = () => {
   const { remaining, isDone, restart } = useCountdown(RESEND_AFTER_SECONDS);
 
   const form = useSignupStore((s) => s.form);
-  const setPendingEmail = useSignupStore((s) => s.setPendingEmail);
+  const pendingEmail = useSignupStore((s) => s.pendingEmail);
+  const setStep = useSignupStore((s) => s.setStep);
   const clearSignup = useSignupStore((s) => s.clear);
+
+  // set by the password screen, or by sign-in for an unconfirmed account
+  // (which may have no stored form, e.g. signed up on another device)
+  const email = pendingEmail ?? form?.email ?? null;
 
   const { control, handleSubmit, resetField } = useForm<CodeForm>({
     defaultValues: { code: '' },
@@ -95,20 +100,22 @@ const OnboardConfirmation: FC = () => {
       try {
         return await AuthService.autoSignIn();
       } catch {
-        // Confirmed but not signed in: same as auto sign-in being gone.
-        return null;
+        return null; // confirmed but not signed in: same as auto sign-in being gone
       }
     },
-    onSuccess: (session) => {
-      setPendingEmail(null);
+    onSuccess: (session, { email: confirmedEmail }) => {
+      // only the profile is left; it needs a signed-in session
+      setStep('profile', confirmedEmail);
+
+      // sign-in only lasts 3 minutes after sign-up, in this app session
+      // sign-in creates the profile, from the stored form or the ID token
       if (!session) {
-        // Auto sign-in only lasts 3 minutes after sign-up, in this app
-        // session. The form stays stored, so sign-in can finish the profile.
         ToastService.success(
           'E-mail confirmado!',
           'Entre com sua senha para continuar.',
         );
         router.push('/onboard/onboard-signin');
+
         return;
       }
       setSession(session);
@@ -147,8 +154,8 @@ const OnboardConfirmation: FC = () => {
   });
 
   const onResend = () => {
-    if (!form) return missingForm();
-    resend.mutate(form.email, {
+    if (!email) return missingForm();
+    resend.mutate(email, {
       onSuccess: () => {
         ToastService.success('Enviamos um novo código para o seu e-mail.');
         clearCode();
@@ -162,8 +169,8 @@ const OnboardConfirmation: FC = () => {
   };
 
   const submit = handleSubmit(({ code: typed }) => {
-    if (!form) return missingForm();
-    confirm.mutate({ email: form.email, code: typed });
+    if (!email) return missingForm();
+    confirm.mutate({ email, code: typed });
   });
 
   // Confirmed and signed in: the code is used, only the profile is left.
@@ -183,11 +190,7 @@ const OnboardConfirmation: FC = () => {
         <View style={styles.content}>
           <Text variant="bodyLarge" style={styles.description}>
             Digite o código de {CODE_LENGTH} dígitos que enviamos para{' '}
-            {form?.email ? (
-              <Text style={styles.email}>{form.email}</Text>
-            ) : (
-              'o seu e-mail'
-            )}
+            {email ? <Text style={styles.email}>{email}</Text> : 'o seu e-mail'}
             .
           </Text>
 

@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { FC, memo, useCallback, useEffect } from 'react';
 import { Alert, RefreshControl, ScrollView, View } from 'react-native';
@@ -16,6 +16,7 @@ import SkeletonCircle from '@/components/ui/skeleton/skeleton-circle';
 import SkeletonText from '@/components/ui/skeleton/skeleton-text';
 import { extractInitials } from '@/helpers';
 import { useAuth } from '@/hooks/use-auth';
+import { useProfile } from '@/hooks/use-profile';
 import { useSubscription } from '@/hooks/use-subscription';
 import ProfileService from '@/services/profile.service';
 
@@ -149,16 +150,7 @@ const ProfileView: FC = () => {
     ]);
   }, [mutateSignout]);
 
-  const {
-    data: profile,
-    isPending,
-    isRefetching,
-    refetch,
-  } = useQuery({
-    queryKey: ['profile'],
-    queryFn: ProfileService.get,
-    enabled: isSignedIn,
-  });
+  const { data: profile, isPending, isRefetching, refetch } = useProfile();
 
   const handleRefresh = useCallback(async () => {
     await refetch();

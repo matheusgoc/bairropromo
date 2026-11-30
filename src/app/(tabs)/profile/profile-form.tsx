@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { router } from 'expo-router';
 import { FC, useEffect } from 'react';
@@ -8,16 +8,14 @@ import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { Button } from 'react-native-paper';
 
 import ProfileFormInputs from '@/components/form/profile-form-inputs';
+import { useProfile } from '@/hooks/use-profile';
 import ProfileService, { ProfileFormPayload } from '@/services/profile.service';
 import ToastService from '@/services/toast.service';
 
 const ProfileForm: FC = () => {
   const queryClient = useQueryClient();
 
-  const { data: profile, isPending: isLoading } = useQuery({
-    queryKey: ['profile'],
-    queryFn: ProfileService.get,
-  });
+  const { data: profile, isPending: isLoading } = useProfile();
 
   const { control, handleSubmit, reset } = useForm<ProfileFormPayload>({
     defaultValues: {

@@ -1,10 +1,34 @@
-import { describe, expect, it, jest } from '@jest/globals';
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
-import { toSignupDto } from './profile.service';
+import ProfileModel from '@/models/profile.model';
+import AuthService from '@/services/auth.service';
+import HttpService, { HttpError } from '@/services/http.service';
+import ProfileService, {
+  ProfileFormPayload,
+  signupFormFor,
+  toSignupDto,
+} from './profile.service';
 
-// Keep the network, the auth store and Amplify out of these tests.
-jest.mock('@/services/http.service', () => ({ __esModule: true, default: {} }));
-jest.mock('@/services/auth.service', () => ({ __esModule: true, default: {} }));
+// Keep the network, the stores and Amplify out of these tests.
+jest.mock('@/stores/auth.store', () => ({ getAuthToken: () => undefined }));
+jest.mock('@/services/http.service', () => ({
+  __esModule: true,
+  ...jest.requireActual<object>('@/services/http.service'), // the real HttpError
+  default: { get: jest.fn(), post: jest.fn() },
+}));
+jest.mock('@/services/auth.service', () => ({
+  __esModule: true,
+  default: { getIdentity: jest.fn() },
+}));
+
+const mockSignup: {
+  form: ProfileFormPayload | null;
+  pendingEmail: string | null;
+  clear: jest.Mock;
+} = { form: null, pendingEmail: null, clear: jest.fn() };
+jest.mock('@/stores/signup.store', () => ({
+  useSignupStore: { getState: () => mockSignup },
+}));
 
 describe('toSignupDto', () => {
   it('maps a full form to the API body', () => {
@@ -54,5 +78,172 @@ describe('toSignupDto', () => {
     expect(
       toSignupDto({ name: 'Ana', email: 'ana@example.com', dob: '31022000' }),
     ).not.toHaveProperty('dob');
+  });
+});
+
+describe('signupFormFor', () => {
+  const identity = { name: 'Ana Souza', email: 'ana@example.com' };
+  const stored: ProfileFormPayload = {
+    name: 'Ana',
+    email: ' Ana@Example.com ',
+    phone: '61998887733',
+  };
+
+  it('uses the stored form when it has the same email', () => {
+    expect(signupFormFor(identity, stored)).toBe(stored);
+  });
+
+  it("uses the ID token's name and email when the form is another person's", () => {
+    expect(
+      signupFormFor(identity, { ...stored, email: 'bia@example.com' }),
+    ).toEqual(identity);
+  });
+
+  it("uses the ID token's name and email when no form is stored", () => {
+    expect(signupFormFor(identity, null)).toEqual(identity);
+  });
+});
+
+describe('profile creation', () => {
+  const get = jest.mocked(HttpService.get);
+  const post = jest.mocked(HttpService.post);
+  const getIdentity = jest.mocked(AuthService.getIdentity);
+
+  const profile: ProfileModel = {
+    id: 'u1',
+    name: 'Ana Souza',
+    email: 'ana@example.com',
+    role: 'customer',
+    subscriptionStatus: 'not_applied',
+  };
+  const storedForm: ProfileFormPayload = {
+    name: 'Ana Souza',
+    email: 'ANA@example.com',
+    phone: '61998887733',
+    whatsapp: true,
+  };
+  const fromIdToken = {
+    name: 'Ana Souza',
+    email: 'ana@example.com',
+    isWhatsapp: false,
+  };
+  const httpError = (status: number) => new HttpError(status, `HTTP ${status}`);
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockSignup.form = null;
+    mockSignup.pendingEmail = null;
+    getIdentity.mockResolvedValue({
+      name: 'Ana Souza',
+      email: 'ana@example.com',
+    });
+  });
+
+  describe('ProfileService.create', () => {
+    it('creates the profile from the stored form and clears it', async () => {
+      mockSignup.form = storedForm;
+      post.mockResolvedValueOnce(profile);
+
+      await expect(ProfileService.create()).resolves.toBe(profile);
+      expect(post).toHaveBeenCalledWith('/profile', toSignupDto(storedForm));
+      expect(mockSignup.clear).toHaveBeenCalled();
+    });
+
+    it("creates the profile from the ID token, keeping another person's form", async () => {
+      mockSignup.form = { ...storedForm, email: 'bia@example.com' };
+      post.mockResolvedValueOnce(profile);
+
+      await ProfileService.create();
+      expect(post).toHaveBeenCalledWith('/profile', fromIdToken);
+      expect(mockSignup.clear).not.toHaveBeenCalled();
+    });
+
+    it('loads the profile when it was created meanwhile (409)', async () => {
+      post.mockRejectedValueOnce(httpError(409));
+      get.mockResolvedValueOnce(profile);
+
+      await expect(ProfileService.create()).resolves.toBe(profile);
+    });
+
+    it('throws other errors and keeps the stored sign-up', async () => {
+      mockSignup.form = storedForm;
+      post.mockRejectedValueOnce(httpError(500));
+
+      await expect(ProfileService.create()).rejects.toMatchObject({
+        status: 500,
+      });
+      expect(mockSignup.clear).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('ProfileService.completePendingSignup', () => {
+    it('makes no request without a stored sign-up', async () => {
+      await expect(ProfileService.completePendingSignup()).resolves.toBeNull();
+      expect(getIdentity).not.toHaveBeenCalled();
+      expect(post).not.toHaveBeenCalled();
+      expect(get).not.toHaveBeenCalled();
+    });
+
+    it("makes no request for another person's sign-up", async () => {
+      mockSignup.form = { ...storedForm, email: 'bia@example.com' };
+      mockSignup.pendingEmail = 'bia@example.com';
+
+      await expect(ProfileService.completePendingSignup()).resolves.toBeNull();
+      expect(post).not.toHaveBeenCalled();
+    });
+
+    it("creates the profile from the user's stored form", async () => {
+      mockSignup.form = storedForm;
+      post.mockResolvedValueOnce(profile);
+
+      await expect(ProfileService.completePendingSignup()).resolves.toBe(
+        profile,
+      );
+      expect(post).toHaveBeenCalledWith('/profile', toSignupDto(storedForm));
+    });
+
+    it('creates the profile of a confirmed account with no stored form', async () => {
+      mockSignup.pendingEmail = 'ana@example.com';
+      post.mockResolvedValueOnce(profile);
+
+      await ProfileService.completePendingSignup();
+      expect(post).toHaveBeenCalledWith('/profile', fromIdToken);
+      expect(mockSignup.clear).toHaveBeenCalled();
+    });
+  });
+
+  describe('ProfileService.loadAfterSignIn', () => {
+    it('creates the profile of a pending sign-up without loading it', async () => {
+      mockSignup.form = storedForm;
+      post.mockResolvedValueOnce(profile);
+
+      await expect(ProfileService.loadAfterSignIn()).resolves.toBe(profile);
+      expect(get).not.toHaveBeenCalled();
+    });
+
+    it('loads the profile through the given loader', async () => {
+      const load = jest.fn(() => Promise.resolve(profile));
+
+      await expect(ProfileService.loadAfterSignIn(load)).resolves.toBe(profile);
+      expect(load).toHaveBeenCalled();
+      expect(post).not.toHaveBeenCalled();
+    });
+
+    it('creates the profile when it is missing (404)', async () => {
+      get.mockRejectedValueOnce(httpError(404));
+      post.mockResolvedValueOnce(profile);
+
+      await expect(ProfileService.loadAfterSignIn()).resolves.toBe(profile);
+      expect(post).toHaveBeenCalledWith('/profile', fromIdToken);
+    });
+
+    it('throws other errors without creating a profile', async () => {
+      get.mockRejectedValueOnce(httpError(500));
+
+      await expect(ProfileService.loadAfterSignIn()).rejects.toMatchObject({
+        status: 500,
+      });
+      expect(post).not.toHaveBeenCalled();
+    });
   });
 });

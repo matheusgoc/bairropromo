@@ -95,11 +95,21 @@ Ten-screen sequence shown only on first launch:
 
 Sign-up runs through Cognito (Amplify Auth), then the API:
 
-1. `onboard-signup` saves the form in `signup.store` (persisted, so an interrupted sign-up resumes filled). No network call.
-2. `onboard-password` calls `AuthService.signUp` (name, email, password only; the password is never stored). Cognito emails a 6-digit code.
-3. `onboard-confirmation` calls `confirmSignUp`, then `autoSignIn`, stores the session in `auth.store`, then `POST /profile` with the stored form, and moves to `onboard-apply`.
+1. `onboard-signup` saves the form in `signup.store` (persisted, so an interrupted sign-up resumes filled). No network call. Step: `password`.
+2. `onboard-password` calls `AuthService.signUp` (name, email, password only; the password is never stored). Cognito emails a 6-digit code. Step: `confirmation`.
+3. `onboard-confirmation` calls `confirmSignUp` (step: `profile`), then `autoSignIn`, stores the session in `auth.store`, then `POST /profile` with the stored form, and moves to `onboard-apply`.
 
-Amplify's auto sign-in only lasts 3 minutes after `signUp`, in the same app session. A later confirmation sends the user to `onboard-signin`, and the form stays in `signup.store` until the profile exists.
+Amplify's auto sign-in only lasts 3 minutes after `signUp`, in the same app session, and never follows a sign-in. A later confirmation sends the user to `onboard-signin`, and the form stays in `signup.store` until the profile exists.
+
+Sign-in (`onboard-signin`) runs `AuthService.signIn` (Cognito `USER_SRP_AUTH`):
+
+- Signed in: stores the session in `auth.store`, then runs `ProfileService.loadAfterSignIn`. If `signup.store` still holds this user's sign-up, it calls `POST /profile`; otherwise it loads the profile. Goes to `onboard-apply` when the status is `not_applied`, otherwise to the tabs.
+- Unconfirmed email (Amplify returns the `CONFIRM_SIGN_UP` step, not an error, and only for the right password): resends the code and opens `onboard-confirmation`. After confirming, the user signs in again.
+- The pool has `preventUserExistenceErrors`, so a wrong email and a wrong password are both `NotAuthorizedException`.
+
+Before sign-in, `onboard-gate` checks `signup.store`. At step `password` or `confirmation` it asks whether to continue the sign-up there. At step `profile`, sign-in is itself the missing step, with the email already filled in.
+
+Whether the API profile exists is decided from `signup.store`, not the API: the store keeps a sign-up until `POST /profile` succeeds. Entering the tabs runs `useCompletePendingSignup()` in `(tabs)/_layout.tsx`. It creates the profile when the store still holds the signed-in user's sign-up (e.g. the app was killed between the Cognito sign-in and `POST /profile`), and makes no request otherwise.
 
 ### Services (`src/services/`)
 
@@ -107,8 +117,8 @@ Thin business-logic layer consumed by React Query hooks:
 
 - `place.service.ts`, `offer.service.ts`, `location.service.ts` — CRUD for business entities
 - `category.service.ts` — place categories from the API (`GET /categories`)
-- `auth.service.ts` — Cognito via Amplify Auth (sign-up, confirmation, auto sign-in, session, sign-out). The only module that imports `aws-amplify`
-- `profile.service.ts` — user profile; `signup` calls `POST /profile`
+- `auth.service.ts` — Cognito via Amplify Auth (sign-up, confirmation, auto sign-in, sign-in, session, ID-token identity, sign-out). The only module that imports `aws-amplify`
+- `profile.service.ts` — user profile. `get` calls `GET /profile` (404 means the sign-up never reached `POST /profile`, since profiles are never deleted). `signup` calls `POST /profile`. `create` builds that request from the stored sign-up form, or from the ID token's name and email when the form is missing or belongs to another email; on a 409 it loads the existing profile instead, and it clears `signup.store` once done. `completePendingSignup` calls `create` only when the store holds the signed-in user's sign-up (a local check). `loadAfterSignIn` finishes a pending sign-up, otherwise loads the profile, and still creates it on a 404 (stored data lost, e.g. after a reinstall)
 - `alert.service.ts`, `toast.service.ts` — native UI helpers
 
 ### Data Models (`src/models/`)
@@ -123,13 +133,14 @@ TypeScript interfaces for all domain objects: `profile`, `place`, `offer`, `plac
 - `use-place-image-upload` — image picker + upload for place photos
 - `use-snackbar` — imperative snackbar API
 - `use-countdown` — seconds countdown with `restart()` (e.g. resend-code timers)
+- `use-profile` — `profileQuery` (`['profile']` → `GET /profile`) and `useProfile()`, used by every profile read. The root layout's `AppBootstrap` uses it to sync the subscription status, and removes it on sign-out. Also `useCompletePendingSignup()` (see Onboarding Flow)
 
 ### State (`src/stores/`)
 
 Zustand stores, persisted to AsyncStorage where noted:
 
 - `auth.store` (persisted) — the Cognito session: access, ID and refresh tokens and `expiresAt`. `http.service` sends the **ID token**, since the API's Cognito authorizer only accepts ID tokens
-- `signup.store` (persisted) — the sign-up form until the API profile exists, plus the email awaiting its code
+- `signup.store` (persisted) — the sign-up form until the API profile exists, the `step` it stopped at (`password` → `confirmation` → `profile`) and the account's email (`pendingEmail`)
 - `app.store` (persisted) — first-launch flag
 - `subscription.store` — the profile's subscription status
 

@@ -1,13 +1,49 @@
-import { router } from 'expo-router';
+import { Href, router } from 'expo-router';
 import { FC, useState } from 'react';
-import { View } from 'react-native';
+import { Alert, View } from 'react-native';
 import { Button, Text } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import OptionCard from '@/components/ui/option-card';
+import { SignupStep, useSignupStore } from '@/stores/signup.store';
+
+// steps that come before sign-in; at 'profile', sign-in is the next step
+const RESUME_ROUTES: Partial<Record<SignupStep, Href>> = {
+  password: '/onboard/onboard-password',
+  confirmation: '/onboard/onboard-confirmation',
+};
 
 const OnboardGate: FC = () => {
   const [option, setOption] = useState<'no' | 'yes' | null>(null);
+
+  const form = useSignupStore((s) => s.form);
+  const step = useSignupStore((s) => s.step);
+  const pendingEmail = useSignupStore((s) => s.pendingEmail);
+
+  // before sign-in, offer to continue an incomplete sign-up
+  const onSignin = () => {
+    const resumeRoute = step && RESUME_ROUTES[step];
+    const email = pendingEmail ?? form?.email;
+    if (!resumeRoute || !email) {
+      router.push('/onboard/onboard-signin');
+      return;
+    }
+    Alert.alert(
+      'Cadastro em andamento',
+      `Você começou um cadastro com ${email}. Deseja continuar de onde parou?`,
+      [
+        {
+          text: 'Entrar com outra conta',
+          style: 'cancel',
+          onPress: () => router.push('/onboard/onboard-signin'),
+        },
+        {
+          text: 'Continuar cadastro',
+          onPress: () => router.push(resumeRoute),
+        },
+      ],
+    );
+  };
 
   return (
     <SafeAreaView>
@@ -59,7 +95,7 @@ const OnboardGate: FC = () => {
               mode="contained"
               onPress={() =>
                 option === 'yes'
-                  ? router.push('/onboard/onboard-signin')
+                  ? onSignin()
                   : router.push('/onboard/onboard-signup')
               }
               labelStyle={{ fontSize: 16 }}

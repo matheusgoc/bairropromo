@@ -2,7 +2,13 @@ import { Tabs } from 'expo-router';
 import { FC } from 'react';
 import { Icon } from 'react-native-paper';
 
+import { useCompletePendingSignup } from '@/hooks/use-profile';
+
 const TabsLayout: FC = () => {
+  // Entering the tabs creates the  profile of a incomplete sign-up that stopped between
+  // the Cognito sign-in and `POST /profile`, when the signup store still has it
+  useCompletePendingSignup();
+
   return (
     <Tabs screenOptions={{ headerShown: false }}>
       <Tabs.Screen

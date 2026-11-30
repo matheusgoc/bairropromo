@@ -4,7 +4,7 @@ import '@/amplify';
 import {
   QueryClient,
   QueryClientProvider,
-  useQuery,
+  useQueryClient,
 } from '@tanstack/react-query';
 import {
   DarkTheme as NavigationDarkTheme,
@@ -19,8 +19,8 @@ import { adaptNavigationTheme, PaperProvider } from 'react-native-paper';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/hooks/use-auth';
+import { profileQuery, useProfile } from '@/hooks/use-profile';
 import { useSubscription } from '@/hooks/use-subscription';
-import ProfileService from '@/services/profile.service';
 import { DARK_THEME, LIGHT_THEME } from '@/theme';
 
 if (__DEV__) {
@@ -36,22 +36,22 @@ const queryClient = new QueryClient({
 });
 
 const AppBootstrap: FC<{ children: ReactNode }> = ({ children }) => {
+  const queryClient = useQueryClient();
   const { isSignedIn } = useAuth();
   const { setStatus, reset } = useSubscription();
 
-  const { data } = useQuery({
-    queryKey: ['profile'],
-    queryFn: ProfileService.get,
-    enabled: isSignedIn,
-  });
+  const { data: profile } = useProfile();
 
   useEffect(() => {
-    if (data?.subscriptionStatus) setStatus(data.subscriptionStatus);
-  }, [data?.subscriptionStatus, setStatus]);
+    if (profile?.subscriptionStatus) setStatus(profile.subscriptionStatus);
+  }, [profile?.subscriptionStatus, setStatus]);
 
+  // signed out, drop the profile so the next account never sees it
   useEffect(() => {
-    if (!isSignedIn) reset();
-  }, [isSignedIn, reset]);
+    if (isSignedIn) return;
+    reset();
+    queryClient.removeQueries({ queryKey: profileQuery.queryKey });
+  }, [isSignedIn, reset, queryClient]);
 
   return <>{children}</>;
 };

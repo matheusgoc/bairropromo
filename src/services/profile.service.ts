@@ -1,13 +1,8 @@
 import { toIsoDate } from '@/helpers';
 import ProfileModel from '@/models/profile.model';
-import AuthService from '@/services/auth.service';
-import HttpService from '@/services/http.service';
-import type { AuthSession } from '@/stores/auth.store';
-
-export interface SigninPayload {
-  email: string;
-  password: string;
-}
+import AuthService, { AuthIdentity } from '@/services/auth.service';
+import HttpService, { HttpError } from '@/services/http.service';
+import { useSignupStore } from '@/stores/signup.store';
 
 export interface ResetPayload {
   email: string;
@@ -24,11 +19,6 @@ export interface ProfileFormPayload {
   whatsapp?: boolean;
   dob?: string; // DDMMYYYY
   gender?: ProfileModel['gender'] | '';
-}
-
-export interface AuthResponse {
-  session: AuthSession;
-  profile: ProfileModel;
 }
 
 // POST /profile body
@@ -53,6 +43,28 @@ export function toSignupDto(form: ProfileFormPayload): SignupDto {
   };
 }
 
+const sameEmail = (a?: string | null, b?: string | null) =>
+  !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+
+const isHttpStatus = (error: unknown, status: number) =>
+  error instanceof HttpError && error.status === status;
+
+/**
+ * The form to create the signed-in user's profile with
+ * the stored sign-up form when it belongs to them
+ * otherwise the name and email from their
+ *
+ * ID token
+ * the app was reinstalled before the profile was created
+ */
+export function signupFormFor(
+  identity: AuthIdentity,
+  stored: ProfileFormPayload | null,
+): ProfileFormPayload {
+  if (stored && sameEmail(stored.email, identity.email)) return stored;
+  return { name: identity.name, email: identity.email };
+}
+
 const mockProfile: ProfileModel = {
   id: '1',
   name: 'João da Silva',
@@ -65,22 +77,83 @@ const mockProfile: ProfileModel = {
 };
 
 const ProfileService = {
-  signin: async (_data: SigninPayload): Promise<AuthResponse> => {
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    return {
-      session: {
-        accessToken: 'mock-access-token',
-        idToken: 'mock-id-token',
-        refreshToken: 'mock-refresh-token',
-        expiresAt: Date.now() + 60 * 60 * 1000,
-      },
-      profile: mockProfile,
-    };
+  /**
+   * Retrieves the signed-in user's profile
+   *
+   * 404 when their sign-up stopped before `POST /profile`
+   */
+  get: () => HttpService.get<ProfileModel>('/profile'),
+
+  /**
+   * creates the signed-in user's profile
+   *
+   * from their stored sign-up form
+   * or from their ID token's name and email when the form is missing
+   * or another person's loads it instead when it already exists (409)
+   *
+   * clears the stored sign-up once it's done
+   * but keeps one that belongs to another email
+   */
+  create: async (identity?: AuthIdentity): Promise<ProfileModel> => {
+    const { name, email } = identity ?? (await AuthService.getIdentity());
+    const stored = useSignupStore.getState().form;
+    let profile: ProfileModel;
+    try {
+      profile = await ProfileService.signup(
+        signupFormFor({ name, email }, stored),
+      );
+    } catch (error) {
+      // 409: created meanwhile (e.g. by the confirmation screen)
+      if (!isHttpStatus(error, 409)) throw error;
+      profile = await ProfileService.get();
+    }
+
+    const { form, pendingEmail, clear } = useSignupStore.getState();
+    if (
+      sameEmail(form?.email, profile.email) ||
+      sameEmail(pendingEmail, profile.email)
+    ) {
+      clear();
+    }
+    return profile;
   },
 
-  get: async (): Promise<ProfileModel> => {
-    await new Promise((resolve) => setTimeout(resolve, 3000));
-    return mockProfile;
+  /**
+   * Finishes an incomplete sign-up that stopped before API sign-up (POST /profile)
+   * e.g. the app was killed
+   *
+   * the signup store keeps a sign-up data until its profile is created
+   *
+   * only a local check without API request is done
+   * unless the store still holds the signed-in user's sign-up
+   */
+  completePendingSignup: async (): Promise<ProfileModel | null> => {
+    const { form, pendingEmail } = useSignupStore.getState();
+    if (!form && !pendingEmail) return null;
+
+    const identity = await AuthService.getIdentity();
+    const isTheirs =
+      sameEmail(form?.email, identity.email) ||
+      sameEmail(pendingEmail, identity.email);
+
+    return isTheirs ? ProfileService.create(identity) : null;
+  },
+
+  /**
+   * Load or create a profile when pending on API
+   */
+  loadAfterSignIn: async (
+    load?: () => Promise<ProfileModel>,
+  ): Promise<ProfileModel> => {
+    const created = await ProfileService.completePendingSignup();
+    if (created) return created;
+
+    try {
+      return await (load ?? ProfileService.get)();
+    } catch (error) {
+      if (!isHttpStatus(error, 404)) throw error;
+      return ProfileService.create();
+    }
   },
 
   update: async (_data: Partial<ProfileModel>) => {
@@ -93,9 +166,9 @@ const ProfileService = {
   },
 
   /**
-   * Creates the API profile for the signed-in Cognito user
+   * creates the API profile for the signed-in Cognito user
    *
-   * The API takes the user's Cognito id (`sub`) from the token
+   * the API takes the user's Cognito id (`sub`) from the token
    */
   signup: (form: ProfileFormPayload) =>
     HttpService.post<ProfileModel>('/profile', toSignupDto(form)),
