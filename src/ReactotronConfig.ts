@@ -44,6 +44,26 @@ Reactotron.onCustomCommand({
   handler: () => useAuthStore.getState().signOut(),
 });
 
+// the next request renews the tokens with the refresh token
+Reactotron.onCustomCommand({
+  command: 'Expire Token',
+  description: 'Set expiresAt=0 so the next request refreshes the tokens',
+  handler: () => {
+    const { session, setSession } = useAuthStore.getState();
+    if (session) setSession({ ...session, expiresAt: 0 });
+  },
+});
+
+// the API rejects the next request (401): renewed and retried once
+Reactotron.onCustomCommand({
+  command: 'Invalidate ID Token',
+  description: 'Replace the ID token so the API answers 401 and it retries',
+  handler: () => {
+    const { session, setSession } = useAuthStore.getState();
+    if (session) setSession({ ...session, idToken: 'invalid' });
+  },
+});
+
 Reactotron.onCustomCommand({
   command: 'Reset Subscription',
   description: 'Clear subscription status (set to null)',

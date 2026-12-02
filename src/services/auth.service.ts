@@ -1,4 +1,5 @@
 import {
+  type AuthTokens,
   autoSignIn,
   confirmSignUp,
   fetchAuthSession,
@@ -22,6 +23,18 @@ export const TOO_MANY_REQUESTS_ERROR = 'TooManyRequestsException';
 export const LIMIT_EXCEEDED_ERROR = 'LimitExceededException';
 export const USER_ALREADY_AUTHENTICATED_ERROR =
   'UserAlreadyAuthenticatedException';
+
+// errors thrown on a token refresh that ended the session: Amplify clears its tokens
+// (an expired refresh token is NotAuthorizedException, which Amplify returns as no tokens)
+// mirrors `isAuthenticationError` in Amplify's TokenOrchestrator
+export const SESSION_ENDED_ERRORS = [
+  NOT_AUTHORIZED_ERROR,
+  'TokenRevokedException',
+  USER_NOT_FOUND_ERROR,
+  'PasswordResetRequiredException',
+  'UserNotConfirmedException',
+  'RefreshTokenReuseException',
+];
 
 export interface SignUpPayload {
   name: string;
@@ -48,6 +61,40 @@ export interface AuthIdentity {
   name: string;
   email: string;
 }
+
+/**
+ * The app's session from Amplify's tokens
+ *
+ * fetchAuthSession does not provide the refresh token,
+ * so it's read from the Cognito token store
+ */
+const toSession = async (tokens?: AuthTokens): Promise<AuthSession> => {
+  const accessToken = tokens?.accessToken;
+  const idToken = tokens?.idToken;
+  const accessExp = accessToken?.payload.exp;
+  const idExp = idToken?.payload.exp;
+
+  const stored =
+    await cognitoUserPoolsTokenProvider.authTokenStore.loadTokens();
+
+  if (
+    !accessToken ||
+    !idToken ||
+    !accessExp ||
+    !idExp ||
+    !stored?.refreshToken
+  ) {
+    throw new Error('Incomplete Cognito session.');
+  }
+
+  return {
+    accessToken: accessToken.toString(),
+    idToken: idToken.toString(),
+    refreshToken: stored.refreshToken,
+    // the API checks the ID token, so the earlier expiry counts
+    expiresAt: Math.min(accessExp, idExp) * 1000,
+  };
+};
 
 const AuthService = {
   /**
@@ -151,27 +198,30 @@ const AuthService = {
    * Restore the signed-in user's tokens from Amplify
    */
   getSession: async (): Promise<AuthSession> => {
-    // restores accessToken, idToken and exp
-    // fetchAuthSession do not provide refresh token
     const { tokens } = await fetchAuthSession();
-    const accessToken = tokens?.accessToken;
-    const idToken = tokens?.idToken;
-    const exp = accessToken?.payload.exp;
+    return toSession(tokens);
+  },
 
-    // restores refreshToken stored on Cognito provider
-    const stored =
-      await cognitoUserPoolsTokenProvider.authTokenStore.loadTokens();
-
-    if (!accessToken || !idToken || !exp || !stored?.refreshToken) {
-      throw new Error('Incomplete Cognito session.');
+  /**
+   * Renews the tokens with the refresh token
+   *
+   * forced: Amplify alone only refreshes within 5 seconds of the expiry
+   *
+   * null when the session is over (refresh token expired or revoked, user gone):
+   * Amplify has then dropped its tokens
+   * throws otherwise (offline, throttled), when the session is still good
+   */
+  refreshSession: async (): Promise<AuthSession | null> => {
+    let tokens: AuthTokens | undefined;
+    try {
+      ({ tokens } = await fetchAuthSession({ forceRefresh: true }));
+    } catch (error) {
+      if (SESSION_ENDED_ERRORS.includes((error as Error).name)) return null;
+      throw error;
     }
-
-    return {
-      accessToken: accessToken.toString(),
-      idToken: idToken.toString(),
-      refreshToken: stored.refreshToken,
-      expiresAt: exp * 1000,
-    };
+    // an expired refresh token comes back as no tokens, not as an error
+    if (!tokens?.accessToken || !tokens.idToken) return null;
+    return toSession(tokens);
   },
 
   /**

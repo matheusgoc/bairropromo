@@ -1,4 +1,6 @@
-import { getAuthToken } from '@/stores/auth.store';
+import SessionService, {
+  SessionExpiredError,
+} from '@/services/session.service';
 
 const BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -21,27 +23,39 @@ export class HttpError extends Error {
 
 /**
  * React Query `retry` option: retries network/5xx failures up to 3 times,
- * but never 4xx (404, 403...), since those won't change on retry.
+ * but never 4xx (404, 403...) or an expired session, since those won't change on retry.
  */
 export const retryUnlessClientError = (failureCount: number, error: Error) =>
-  !(error instanceof HttpError && error.status < 500) && failureCount < 3;
+  !(error instanceof HttpError && error.status < 500) &&
+  !(error instanceof SessionExpiredError) &&
+  failureCount < 3;
 
 async function request<T>(
   method: string,
   path: string,
   body?: unknown,
 ): Promise<T> {
-  const token = getAuthToken();
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
+  const send = (token?: string) => {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    return fetch(`${BASE_URL}${path}`, {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+    });
   };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
 
-  const res = await fetch(`${BASE_URL}${path}`, {
-    method,
-    headers,
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  // renewed first when it's about to expire
+  const token = await SessionService.getIdToken();
+  let res = await send(token);
+
+  // rejected token while not expired yet (revoked, device clock behind):
+  // renew it and try once more
+  if (res.status === 401 && token) {
+    res = await send(await SessionService.refresh(token));
+  }
 
   // Action endpoints (e.g. publish) may answer 204 / an empty body.
   const text = await res.text();

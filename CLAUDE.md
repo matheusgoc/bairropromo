@@ -117,7 +117,8 @@ Thin business-logic layer consumed by React Query hooks:
 
 - `place.service.ts`, `offer.service.ts`, `location.service.ts` — CRUD for business entities
 - `category.service.ts` — place categories from the API (`GET /categories`)
-- `auth.service.ts` — Cognito via Amplify Auth (sign-up, confirmation, auto sign-in, sign-in, session, ID-token identity, sign-out). The only module that imports `aws-amplify`
+- `auth.service.ts` — Cognito via Amplify Auth (sign-up, confirmation, auto sign-in, sign-in, session, token refresh, ID-token identity, sign-out). The only module that imports `aws-amplify`. `refreshSession` forces `fetchAuthSession({ forceRefresh: true })` and returns `null` when the session is over: an expired refresh token comes back from Amplify as no tokens, and a revoked token or a deleted user as one of `SESSION_ENDED_ERRORS`. It throws on other errors (offline, throttled), when the session is still good
+- `session.service.ts` — the ID token for each API request. `getIdToken` returns the stored token, or first renews it when `expiresAt` is within `SESSION_REFRESH_MARGIN_MS` (60 s). Concurrent requests share one refresh. When the refresh token is rejected it signs out (`expireSession`) and throws `SessionExpiredError`. `http.service` calls it before every request and, on a 401 sent with a token, calls `refresh(token)` and retries once
 - `profile.service.ts` — user profile. `get` calls `GET /profile` (404 means the sign-up never reached `POST /profile`, since profiles are never deleted). `signup` calls `POST /profile`. `create` builds that request from the stored sign-up form, or from the ID token's name and email when the form is missing or belongs to another email; on a 409 it loads the existing profile instead, and it clears `signup.store` once done. `completePendingSignup` calls `create` only when the store holds the signed-in user's sign-up (a local check). `loadAfterSignIn` finishes a pending sign-up, otherwise loads the profile, and still creates it on a 404 (stored data lost, e.g. after a reinstall)
 - `alert.service.ts`, `toast.service.ts` — native UI helpers
 
@@ -128,7 +129,7 @@ TypeScript interfaces for all domain objects: `profile`, `place`, `offer`, `plac
 ### Custom Hooks (`src/hooks/`)
 
 - `use-first-launch` — AsyncStorage flag that gates the onboarding flow
-- `use-auth` — authentication state (`{ isSignedIn, session, setSession, signOut }`)
+- `use-auth` — authentication state (`{ isSignedIn, session, setSession, signOut }`). Also `useSessionExpiredRedirect()`, run by the root layout's `AppBootstrap`: when the session expired, it shows a toast and opens the `onboard-signin` sheet over the current screen (dismissing it leaves the user browsing signed out)
 - `use-app-theme` — project-scoped wrapper around `useTheme()`
 - `use-place-image-upload` — image picker + upload for place photos
 - `use-snackbar` — imperative snackbar API
@@ -139,7 +140,7 @@ TypeScript interfaces for all domain objects: `profile`, `place`, `offer`, `plac
 
 Zustand stores, persisted to AsyncStorage where noted:
 
-- `auth.store` (persisted) — the Cognito session: access, ID and refresh tokens and `expiresAt`. `http.service` sends the **ID token**, since the API's Cognito authorizer only accepts ID tokens
+- `auth.store` (persisted) — the Cognito session: access, ID and refresh tokens and `expiresAt` (the earlier of the access and ID token expiries). `http.service` sends the **ID token**, since the API's Cognito authorizer only accepts ID tokens. `sessionExpired` (not persisted) is set by `expireSession()` when the refresh token is rejected
 - `signup.store` (persisted) — the sign-up form until the API profile exists, the `step` it stopped at (`password` → `confirmation` → `profile`) and the account's email (`pendingEmail`)
 - `app.store` (persisted) — first-launch flag
 - `subscription.store` — the profile's subscription status

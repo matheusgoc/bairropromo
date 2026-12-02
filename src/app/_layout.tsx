@@ -18,7 +18,7 @@ import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { adaptNavigationTheme, PaperProvider } from 'react-native-paper';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { useAuth } from '@/hooks/use-auth';
+import { useAuth, useSessionExpiredRedirect } from '@/hooks/use-auth';
 import { profileQuery, useProfile } from '@/hooks/use-profile';
 import { useSubscription } from '@/hooks/use-subscription';
 import { DARK_THEME, LIGHT_THEME } from '@/theme';
@@ -41,6 +41,9 @@ const AppBootstrap: FC<{ children: ReactNode }> = ({ children }) => {
   const { setStatus, reset } = useSubscription();
 
   const { data: profile } = useProfile();
+
+  // refresh token rejected: sign in again
+  useSessionExpiredRedirect();
 
   useEffect(() => {
     if (profile?.subscriptionStatus) setStatus(profile.subscriptionStatus);

@@ -10,7 +10,11 @@ import ProfileService, {
 } from './profile.service';
 
 // Keep the network, the stores and Amplify out of these tests.
-jest.mock('@/stores/auth.store', () => ({ getAuthToken: () => undefined }));
+jest.mock('@/services/session.service', () => ({
+  __esModule: true,
+  SessionExpiredError: class extends Error {},
+  default: { getIdToken: async () => undefined },
+}));
 jest.mock('@/services/http.service', () => ({
   __esModule: true,
   ...jest.requireActual<object>('@/services/http.service'), // the real HttpError

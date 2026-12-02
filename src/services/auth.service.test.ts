@@ -29,13 +29,24 @@ const mockLoadTokens = jest.mocked(
 
 const credentials = { email: ' ana@example.com ', password: 'secret123' };
 
+type FetchAuthSessionResult = Awaited<ReturnType<typeof fetchAuthSession>>;
+
+const tokensOf = (
+  idPayload: Record<string, unknown>,
+  accessExp = 100,
+  access = 'access',
+  id = 'id',
+) => ({
+  tokens: {
+    accessToken: { toString: () => access, payload: { exp: accessExp } },
+    idToken: { toString: () => id, payload: { exp: 100, ...idPayload } },
+  },
+});
+
 const mockTokens = (idPayload: Record<string, unknown>) =>
-  mockFetchAuthSession.mockResolvedValue({
-    tokens: {
-      accessToken: { toString: () => 'access', payload: { exp: 100 } },
-      idToken: { toString: () => 'id', payload: idPayload },
-    },
-  } as unknown as Awaited<ReturnType<typeof fetchAuthSession>>);
+  mockFetchAuthSession.mockResolvedValue(
+    tokensOf(idPayload) as unknown as FetchAuthSessionResult,
+  );
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -128,5 +139,60 @@ describe('AuthService.getIdentity', () => {
     mockTokens({ email: 'ana@example.com' });
 
     await expect(AuthService.getIdentity()).rejects.toThrow();
+  });
+});
+
+describe('AuthService.refreshSession', () => {
+  it('forces a refresh and returns the renewed session', async () => {
+    mockFetchAuthSession.mockResolvedValueOnce(
+      tokensOf(
+        { exp: 200 },
+        200,
+        'new-access',
+        'new-id',
+      ) as unknown as FetchAuthSessionResult,
+    );
+
+    await expect(AuthService.refreshSession()).resolves.toEqual({
+      accessToken: 'new-access',
+      idToken: 'new-id',
+      refreshToken: 'refresh',
+      expiresAt: 200_000,
+    });
+    expect(mockFetchAuthSession).toHaveBeenCalledWith({ forceRefresh: true });
+  });
+
+  it('expires at the earlier of the access and ID token expiries', async () => {
+    mockFetchAuthSession.mockResolvedValueOnce(
+      tokensOf({ exp: 150 }, 300) as unknown as FetchAuthSessionResult,
+    );
+
+    await expect(AuthService.refreshSession()).resolves.toMatchObject({
+      expiresAt: 150_000,
+    });
+  });
+
+  it('returns null when the refresh token expired (no tokens)', async () => {
+    mockFetchAuthSession.mockResolvedValueOnce({
+      tokens: undefined,
+    } as FetchAuthSessionResult);
+
+    await expect(AuthService.refreshSession()).resolves.toBeNull();
+  });
+
+  it('returns null when the refresh token was revoked', async () => {
+    mockFetchAuthSession.mockRejectedValueOnce(
+      cognitoError('TokenRevokedException'),
+    );
+
+    await expect(AuthService.refreshSession()).resolves.toBeNull();
+  });
+
+  it('throws when it cannot refresh now (offline)', async () => {
+    mockFetchAuthSession.mockRejectedValueOnce(cognitoError('NetworkError'));
+
+    await expect(AuthService.refreshSession()).rejects.toMatchObject({
+      name: 'NetworkError',
+    });
   });
 });
