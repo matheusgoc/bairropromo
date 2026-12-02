@@ -7,6 +7,7 @@ import {
   signIn,
   signOut,
   signUp,
+  updateUserAttributes,
 } from 'aws-amplify/auth';
 import { cognitoUserPoolsTokenProvider } from 'aws-amplify/auth/cognito';
 
@@ -192,6 +193,15 @@ const AuthService = {
       throw new Error('ID token has no name or email.');
     }
     return { name, email };
+  },
+
+  /**
+   * Updates the signed-in user's name in Cognito
+   *
+   * the current ID token keeps the old name until it's renewed
+   */
+  updateName: async (name: string): Promise<void> => {
+    await updateUserAttributes({ userAttributes: { name } });
   },
 
   /**

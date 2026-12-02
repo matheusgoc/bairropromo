@@ -8,7 +8,7 @@ import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { Button } from 'react-native-paper';
 
 import ProfileFormInputs from '@/components/form/profile-form-inputs';
-import { useProfile } from '@/hooks/use-profile';
+import { profileQuery, useProfile } from '@/hooks/use-profile';
 import ProfileService, { ProfileFormPayload } from '@/services/profile.service';
 import ToastService from '@/services/toast.service';
 
@@ -34,7 +34,7 @@ const ProfileForm: FC = () => {
         name: profile.name,
         email: profile.email,
         phone: profile.phone ?? '',
-        whatsapp: false,
+        whatsapp: profile.isWhatsapp ?? false,
         dob: profile.dob ? dayjs(profile.dob).format('DDMMYYYY') : '',
         gender: profile.gender ?? '',
       });
@@ -43,8 +43,9 @@ const ProfileForm: FC = () => {
 
   const { mutate, isPending } = useMutation({
     mutationFn: (data: ProfileFormPayload) => ProfileService.update(data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['profile'] });
+    onSuccess: (updated) => {
+      // not a refetch: GET /profile may still return the old data
+      queryClient.setQueryData(profileQuery.queryKey, updated);
       ToastService.success('Perfil atualizado com sucesso!');
       router.back();
     },
@@ -55,7 +56,7 @@ const ProfileForm: FC = () => {
     },
   });
 
-  if (isLoading) {
+  if (isLoading || !profile) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
         <ActivityIndicator size="large" />
@@ -65,7 +66,7 @@ const ProfileForm: FC = () => {
 
   return (
     <KeyboardAwareScrollView style={{ padding: 20 }}>
-      <ProfileFormInputs control={control} />
+      <ProfileFormInputs control={control} emailDisabled />
       <Button
         mode="contained"
         onPress={() =>

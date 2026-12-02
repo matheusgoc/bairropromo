@@ -6,6 +6,7 @@ import HttpService, { HttpError } from '@/services/http.service';
 import ProfileService, {
   ProfileFormPayload,
   signupFormFor,
+  toProfileUpdateDto,
   toSignupDto,
 } from './profile.service';
 
@@ -18,11 +19,11 @@ jest.mock('@/services/session.service', () => ({
 jest.mock('@/services/http.service', () => ({
   __esModule: true,
   ...jest.requireActual<object>('@/services/http.service'), // the real HttpError
-  default: { get: jest.fn(), post: jest.fn() },
+  default: { get: jest.fn(), post: jest.fn(), put: jest.fn() },
 }));
 jest.mock('@/services/auth.service', () => ({
   __esModule: true,
-  default: { getIdentity: jest.fn() },
+  default: { getIdentity: jest.fn(), updateName: jest.fn() },
 }));
 
 const mockSignup: {
@@ -82,6 +83,77 @@ describe('toSignupDto', () => {
     expect(
       toSignupDto({ name: 'Ana', email: 'ana@example.com', dob: '31022000' }),
     ).not.toHaveProperty('dob');
+  });
+});
+
+describe('profile update', () => {
+  const form: ProfileFormPayload = {
+    name: ' Ana Souza ',
+    email: 'ana@example.com',
+    phone: '61998887733',
+    whatsapp: true,
+    dob: '01011990',
+    gender: 'F',
+  };
+  // what goes over the wire
+  const toJson = (data: ProfileFormPayload) =>
+    JSON.parse(JSON.stringify(toProfileUpdateDto(data)));
+
+  it('maps the form to the API body without the email', () => {
+    expect(toJson(form)).toStrictEqual({
+      name: 'Ana Souza',
+      phone: '61998887733',
+      isWhatsapp: true,
+      dob: '1990-01-01',
+      gender: 'F',
+    });
+  });
+
+  it('leaves out a blank phone and birth date', () => {
+    expect(
+      toJson({ ...form, phone: ' ', whatsapp: false, dob: '', gender: '' }),
+    ).toStrictEqual({ name: 'Ana Souza', isWhatsapp: false, gender: '' });
+  });
+
+  describe('ProfileService.update', () => {
+    const put = jest.mocked(HttpService.put);
+    const updateName = jest.mocked(AuthService.updateName);
+    const updated: ProfileModel = {
+      id: 'u1',
+      name: 'Ana Souza',
+      email: 'ana@example.com',
+      role: 'customer',
+      subscriptionStatus: 'not_applied',
+    };
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+    });
+
+    it('requests PUT /profile, then updates the Cognito name', async () => {
+      put.mockResolvedValueOnce(updated);
+
+      await expect(ProfileService.update(form)).resolves.toBe(updated);
+      expect(put).toHaveBeenCalledWith('/profile', toProfileUpdateDto(form));
+      expect(put.mock.calls[0][1]).not.toHaveProperty('email');
+      expect(updateName).toHaveBeenCalledWith('Ana Souza');
+    });
+
+    it('leaves Cognito alone when the API fails', async () => {
+      put.mockRejectedValueOnce(new HttpError(500, 'HTTP 500'));
+
+      await expect(ProfileService.update(form)).rejects.toMatchObject({
+        status: 500,
+      });
+      expect(updateName).not.toHaveBeenCalled();
+    });
+
+    it('throws when Cognito fails', async () => {
+      put.mockResolvedValueOnce(updated);
+      updateName.mockRejectedValueOnce(new Error('offline'));
+
+      await expect(ProfileService.update(form)).rejects.toThrow('offline');
+    });
   });
 });
 

@@ -43,6 +43,20 @@ export function toSignupDto(form: ProfileFormPayload): SignupDto {
   };
 }
 
+// PUT /profile body (the email has its own flow)
+export type ProfileUpdateDto = Omit<SignupDto, 'email'>;
+
+// maps the profile form to the API's `PUT /profile` body
+export function toProfileUpdateDto(form: ProfileFormPayload): ProfileUpdateDto {
+  return {
+    name: form.name.trim(),
+    phone: form.phone?.trim() || undefined, // the API rejects blank fields
+    isWhatsapp: !!form.whatsapp,
+    dob: form.dob ? toIsoDate(form.dob) : undefined,
+    gender: form.gender,
+  };
+}
+
 const sameEmail = (a?: string | null, b?: string | null) =>
   !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -156,9 +170,19 @@ const ProfileService = {
     }
   },
 
-  update: async (_data: Partial<ProfileModel>) => {
-    await new Promise((resolve) => setTimeout(resolve, 3000));
-    return mockProfile;
+  /**
+   * updates the signed-in user's profile, except the email
+   * first on the API, then the name on Cognito
+   *
+   * throws when either fails: saving again repeats both
+   */
+  update: async (form: ProfileFormPayload): Promise<ProfileModel> => {
+    const profile = await HttpService.put<ProfileModel>(
+      '/profile',
+      toProfileUpdateDto(form),
+    );
+    await AuthService.updateName(profile.name);
+    return profile;
   },
 
   resetPassword: async (_data: ResetPayload): Promise<void> => {

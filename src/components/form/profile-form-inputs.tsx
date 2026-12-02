@@ -17,9 +17,13 @@ const GENDER_OPTIONS = [
 
 interface ProfileFormInputsProps {
   control: Control<ProfileFormPayload>;
+  emailDisabled?: boolean;
 }
 
-const ProfileFormInputs = ({ control }: ProfileFormInputsProps) => {
+const ProfileFormInputs = ({
+  control,
+  emailDisabled = false,
+}: ProfileFormInputsProps) => {
   const theme = useAppTheme();
   const inputStyle = { backgroundColor: theme.colors.surface };
 
@@ -43,6 +47,7 @@ const ProfileFormInputs = ({ control }: ProfileFormInputsProps) => {
           },
         }}
         label="E-mail*"
+        disabled={emailDisabled}
         keyboardType="email-address"
         autoCapitalize="none"
         autoCorrect={false}

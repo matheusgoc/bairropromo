@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { fetchAuthSession, signIn, signOut } from 'aws-amplify/auth';
+import {
+  fetchAuthSession,
+  signIn,
+  signOut,
+  updateUserAttributes,
+} from 'aws-amplify/auth';
 import { cognitoUserPoolsTokenProvider } from 'aws-amplify/auth/cognito';
 
 import AuthService from './auth.service';
@@ -12,6 +17,7 @@ jest.mock('aws-amplify/auth', () => ({
   signIn: jest.fn(),
   signOut: jest.fn(),
   signUp: jest.fn(),
+  updateUserAttributes: jest.fn(),
 }));
 jest.mock('aws-amplify/auth/cognito', () => ({
   cognitoUserPoolsTokenProvider: { authTokenStore: { loadTokens: jest.fn() } },
@@ -139,6 +145,26 @@ describe('AuthService.getIdentity', () => {
     mockTokens({ email: 'ana@example.com' });
 
     await expect(AuthService.getIdentity()).rejects.toThrow();
+  });
+});
+
+describe('AuthService.updateName', () => {
+  const mockUpdate = jest.mocked(updateUserAttributes);
+
+  it('updates only the name attribute', async () => {
+    await AuthService.updateName('Ana Lima');
+
+    expect(mockUpdate).toHaveBeenCalledWith({
+      userAttributes: { name: 'Ana Lima' },
+    });
+  });
+
+  it('throws Cognito errors as is', async () => {
+    mockUpdate.mockRejectedValueOnce(cognitoError('NotAuthorizedException'));
+
+    await expect(AuthService.updateName('Ana Lima')).rejects.toMatchObject({
+      name: 'NotAuthorizedException',
+    });
   });
 });
 
