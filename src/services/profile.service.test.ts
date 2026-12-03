@@ -19,7 +19,12 @@ jest.mock('@/services/session.service', () => ({
 jest.mock('@/services/http.service', () => ({
   __esModule: true,
   ...jest.requireActual<object>('@/services/http.service'), // the real HttpError
-  default: { get: jest.fn(), post: jest.fn(), put: jest.fn() },
+  default: {
+    get: jest.fn(),
+    post: jest.fn(),
+    put: jest.fn(),
+    patch: jest.fn(),
+  },
 }));
 jest.mock('@/services/auth.service', () => ({
   __esModule: true,
@@ -153,6 +158,36 @@ describe('profile update', () => {
       updateName.mockRejectedValueOnce(new Error('offline'));
 
       await expect(ProfileService.update(form)).rejects.toThrow('offline');
+    });
+  });
+});
+
+describe('ProfileService.convert', () => {
+  const patch = jest.mocked(HttpService.patch);
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('requests PATCH /profile/convert with no body and returns the owner', async () => {
+    const owner: ProfileModel = {
+      id: 'u1',
+      name: 'Ana Souza',
+      email: 'ana@example.com',
+      role: 'owner',
+      subscriptionStatus: 'not_applied',
+    };
+    patch.mockResolvedValueOnce(owner);
+
+    await expect(ProfileService.convert()).resolves.toBe(owner);
+    expect(patch).toHaveBeenCalledWith('/profile/convert');
+  });
+
+  it('throws when the API fails', async () => {
+    patch.mockRejectedValueOnce(new HttpError(500, 'HTTP 500'));
+
+    await expect(ProfileService.convert()).rejects.toMatchObject({
+      status: 500,
     });
   });
 });

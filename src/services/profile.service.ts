@@ -185,6 +185,13 @@ const ProfileService = {
     return profile;
   },
 
+  /**
+   * converts the signed-in customer to an owner
+   *
+   * sends no body: the API ignores a non-admin's `id`/`type`
+   */
+  convert: () => HttpService.patch<ProfileModel>('/profile/convert'),
+
   resetPassword: async (_data: ResetPayload): Promise<void> => {
     await new Promise((resolve) => setTimeout(resolve, 1500));
   },

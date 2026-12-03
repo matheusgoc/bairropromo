@@ -1,6 +1,6 @@
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { FC, memo, useCallback, useEffect } from 'react';
+import { FC, memo, useCallback, useEffect, useState } from 'react';
 import { Alert, RefreshControl, ScrollView, View } from 'react-native';
 import {
   Avatar,
@@ -12,13 +12,15 @@ import {
 } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import Dialog from '@/components/ui/dialog';
 import SkeletonCircle from '@/components/ui/skeleton/skeleton-circle';
 import SkeletonText from '@/components/ui/skeleton/skeleton-text';
 import { extractInitials } from '@/helpers';
 import { useAuth } from '@/hooks/use-auth';
-import { useProfile } from '@/hooks/use-profile';
+import { profileQuery, useProfile } from '@/hooks/use-profile';
 import { useSubscription } from '@/hooks/use-subscription';
 import ProfileService from '@/services/profile.service';
+import ToastService from '@/services/toast.service';
 
 const SubscriptionSuccessCard: FC = () => (
   <Card mode="contained" style={{ marginTop: 20 }}>
@@ -88,6 +90,7 @@ const SubscriptionNotAppliedCard: FC = () => (
 
 interface PlaceCardProps {
   onPress: () => void;
+  loading?: boolean;
 }
 
 const MyPlacesCard: FC<PlaceCardProps> = ({ onPress }) => (
@@ -112,7 +115,7 @@ const MyPlacesCard: FC<PlaceCardProps> = ({ onPress }) => (
   </Card>
 );
 
-const MyPlacesNotAppliedCard: FC<PlaceCardProps> = ({ onPress }) => (
+const MyPlacesNotAppliedCard: FC<PlaceCardProps> = ({ onPress, loading }) => (
   <Card mode="contained" style={{ marginTop: 20 }}>
     <Card.Title title="Meus Locais" titleStyle={{ fontWeight: 'bold' }} />
     <Card.Content>
@@ -125,7 +128,12 @@ const MyPlacesNotAppliedCard: FC<PlaceCardProps> = ({ onPress }) => (
       </Text>
     </Card.Content>
     <Card.Actions style={{ justifyContent: 'center', marginVertical: 10 }}>
-      <Button mode="contained" onPress={onPress}>
+      <Button
+        mode="contained"
+        onPress={onPress}
+        loading={loading}
+        disabled={loading}
+      >
         Gerenciar Locais
       </Button>
     </Card.Actions>
@@ -136,6 +144,7 @@ const ProfileView: FC = () => {
   const { isSignedIn, signOut } = useAuth();
   const { setStatus } = useSubscription();
   const theme = useTheme();
+  const queryClient = useQueryClient();
 
   const { mutate: mutateSignout, isPending: isSigningOut } = useMutation({
     mutationFn: ProfileService.signout,
@@ -161,6 +170,35 @@ const ProfileView: FC = () => {
   const goToPlacePage = useCallback(() => {
     router.navigate('/profile/place/place-list');
   }, []);
+
+  const { mutate: mutateConvert, isPending: isConverting } = useMutation({
+    mutationFn: ProfileService.convert,
+    onSuccess: (converted) => {
+      queryClient.setQueryData(profileQuery.queryKey, converted);
+      // the place lists are scoped by the role
+      queryClient.invalidateQueries({ queryKey: ['places'] });
+      ToastService.success('Perfil empreendedor ativado!');
+      goToPlacePage();
+    },
+    onError: () => {
+      ToastService.error(
+        'Não foi possível ativar o perfil empreendedor. Tente novamente.',
+      );
+    },
+  });
+
+  const [convertDialogVisible, setConvertDialogVisible] = useState(false);
+
+  // a customer confirms becoming an owner before managing places
+  const handleManagePlaces = useCallback(() => {
+    if (profile?.role === 'customer') setConvertDialogVisible(true);
+    else goToPlacePage();
+  }, [profile?.role, goToPlacePage]);
+
+  const handleConfirmConvert = useCallback(() => {
+    setConvertDialogVisible(false);
+    mutateConvert();
+  }, [mutateConvert]);
 
   useEffect(() => {
     if (!isSignedIn) {
@@ -204,7 +242,10 @@ const ProfileView: FC = () => {
         {isOwner ? (
           <MyPlacesCard onPress={goToPlacePage} />
         ) : (
-          <MyPlacesNotAppliedCard onPress={goToPlacePage} />
+          <MyPlacesNotAppliedCard
+            onPress={handleManagePlaces}
+            loading={isConverting}
+          />
         )}
         <Button
           icon="account-edit"
@@ -225,6 +266,23 @@ const ProfileView: FC = () => {
           Sair da conta
         </Button>
       </ScrollView>
+      <Dialog
+        visible={convertDialogVisible}
+        onDismiss={() => setConvertDialogVisible(false)}
+        title="Gerenciar locais"
+        message="Ao continuar, você terá um perfil empreendedor e poderá cadastrar e gerenciar seus locais e as promoções deles, além de participar como membro de outros locais. Deseja continuar?"
+        actions={[
+          {
+            label: 'Cancelar',
+            callback: () => setConvertDialogVisible(false),
+          },
+          {
+            label: 'Continuar',
+            isPrimary: true,
+            callback: handleConfirmConvert,
+          },
+        ]}
+      />
     </SafeAreaView>
   );
 };
