@@ -3,7 +3,13 @@ import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { FC, memo, useCallback } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Avatar, Badge, Divider, List as RNPList } from 'react-native-paper';
+import {
+  Avatar,
+  Badge,
+  Button,
+  Divider,
+  List as RNPList,
+} from 'react-native-paper';
 
 import EmptyState from '@/components/ui/empty-state';
 import List from '@/components/ui/list';
@@ -47,7 +53,7 @@ const PlaceList: FC = () => {
   }, [refetch]);
 
   return (
-    <View>
+    <View style={{ flex: 1 }}>
       <List
         data={places}
         hasNextPage={!!hasNextPage}
@@ -60,16 +66,34 @@ const PlaceList: FC = () => {
         isLoading={isPending || isRefetching}
         loading={<LoadingSkeleton />}
         isEmpty={places.length === 0}
-        empty={
-          <EmptyState
-            title="Nenhum local encontrado"
-            subtitle="Você não possui nenhum local cadastrado ainda."
-          />
-        }
+        empty={<PlaceListEmptyState />}
       />
     </View>
   );
 };
+
+const PlaceListEmptyState: FC = memo(() => {
+  const addPlace = () => {
+    router.push({
+      pathname: '/(tabs)/profile/place/[id]/place-form',
+      params: { id: 'new' },
+    });
+  };
+
+  return (
+    <EmptyState
+      icon="store-outline"
+      title="Nenhum local cadastrado"
+      subtitle="Cadastre seu estabelecimento para oferecer promoções exclusivas aos assinantes do seu bairro."
+    >
+      <Button mode="contained" icon="store-plus-outline" onPress={addPlace}>
+        Adicionar Local
+      </Button>
+    </EmptyState>
+  );
+});
+
+PlaceListEmptyState.displayName = 'PlaceListEmptyState';
 
 interface PlaceItemProps {
   place: PlaceModel;
