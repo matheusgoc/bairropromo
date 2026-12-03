@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { FC, memo, useCallback, useEffect, useState } from 'react';
 import { Alert, RefreshControl, ScrollView, View } from 'react-native';
 import {
@@ -21,6 +21,7 @@ import { profileQuery, useProfile } from '@/hooks/use-profile';
 import { useSubscription } from '@/hooks/use-subscription';
 import ProfileService from '@/services/profile.service';
 import ToastService from '@/services/toast.service';
+import { useAuthStore } from '@/stores/auth.store';
 
 const SubscriptionSuccessCard: FC = () => (
   <Card mode="contained" style={{ marginTop: 20 }}>
@@ -141,7 +142,7 @@ const MyPlacesNotAppliedCard: FC<PlaceCardProps> = ({ onPress, loading }) => (
 );
 
 const ProfileView: FC = () => {
-  const { isSignedIn, signOut } = useAuth();
+  const { signOut } = useAuth();
   const { setStatus } = useSubscription();
   const theme = useTheme();
   const queryClient = useQueryClient();
@@ -150,7 +151,9 @@ const ProfileView: FC = () => {
     mutationFn: ProfileService.signout,
     onSuccess: () => {
       signOut();
-      router.replace('/onboard/onboard-call');
+      // back to browsing the places, with the sign-in form open over them
+      router.navigate('/(tabs)/place/place-list');
+      router.push('/onboard/onboard-signin');
     },
   });
 
@@ -200,11 +203,15 @@ const ProfileView: FC = () => {
     mutateConvert();
   }, [mutateConvert]);
 
-  useEffect(() => {
-    if (!isSignedIn) {
-      router.push('/onboard/onboard-call');
-    }
-  }, [isSignedIn]);
+  // opening the tab signed out invites to join; the session is read on focus,
+  // not as a dependency, so signing out here never triggers it
+  useFocusEffect(
+    useCallback(() => {
+      if (!useAuthStore.getState().session) {
+        router.push('/onboard/onboard-call');
+      }
+    }, []),
+  );
 
   useEffect(() => {
     if (profile?.subscriptionStatus) setStatus(profile.subscriptionStatus);

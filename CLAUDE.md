@@ -129,7 +129,7 @@ TypeScript interfaces for all domain objects: `profile`, `place`, `offer`, `plac
 ### Custom Hooks (`src/hooks/`)
 
 - `use-first-launch` — AsyncStorage flag that gates the onboarding flow
-- `use-auth` — authentication state (`{ isSignedIn, session, setSession, signOut }`). Also `useSessionExpiredRedirect()`, run by the root layout's `AppBootstrap`: when the session expired, it shows a toast and opens the `onboard-signin` sheet over the current screen (dismissing it leaves the user browsing signed out)
+- `use-auth` — authentication state (`{ isSignedIn, session, setSession, signOut }`). Also `useSessionExpiredRedirect()`, run by the root layout's `AppBootstrap`: when the session expired, it shows a toast and opens the `onboard-signin` sheet over the current screen (dismissing it leaves the user browsing signed out). Signing out from the profile view does the same from the `place-list` tab; opening the Profile tab while signed out pushes `onboard-call`
 - `use-app-theme` — project-scoped wrapper around `useTheme()`
 - `use-place-image-upload` — image picker + upload for place photos
 - `use-snackbar` — imperative snackbar API
