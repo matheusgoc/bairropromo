@@ -380,7 +380,7 @@ const PlaceView: FC = () => {
           },
           {
             icon: 'account-group',
-            label: 'Definir Dono',
+            label: 'Associar Membros',
             onPress: editOwners,
           },
         ]}

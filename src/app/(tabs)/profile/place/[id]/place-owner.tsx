@@ -132,7 +132,7 @@ const PlaceOwner: FC = () => {
     mutationFn: (ownerId: string) => PlaceService.grantOwner(id, ownerId),
     onSuccess: () => {
       invalidateOwners();
-      ToastService.success('Proprietário associado com sucesso!');
+      ToastService.success('Membro associado com sucesso!');
       setEmail('');
       setFoundOwner(null);
     },
@@ -153,7 +153,7 @@ const PlaceOwner: FC = () => {
     mutationFn: (ownerId: string) => PlaceService.revokeOwner(id, ownerId),
     onSuccess: () => {
       invalidateOwners();
-      ToastService.success('Proprietário removido!');
+      ToastService.success('Membro removido!');
       setOwnerToRemove(null);
     },
     onError: (e) => {
@@ -236,7 +236,7 @@ const PlaceOwner: FC = () => {
       {/* ── Owners list ── */}
       <View style={styles.listHeader}>
         <Text variant="titleMedium" style={styles.sectionTitle}>
-          Proprietários
+          Membros
         </Text>
       </View>
 
@@ -301,8 +301,8 @@ const PlaceOwner: FC = () => {
           setFoundOwner(null);
         }}
         mode="default"
-        title="Proprietário encontrado"
-        message={`Encontramos ${foundOwner?.name ?? ''} (${foundOwner?.email ?? ''}). Gostaria de torná-lo proprietário deste local?`}
+        title="Membro encontrado"
+        message={`Encontramos ${foundOwner?.name ?? ''} (${foundOwner?.email ?? ''}). Gostaria de torná-lo membro deste local?`}
         actions={[
           {
             label: 'Cancelar',

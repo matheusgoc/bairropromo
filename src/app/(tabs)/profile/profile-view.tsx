@@ -120,11 +120,13 @@ const MyPlacesNotAppliedCard: FC<PlaceCardProps> = ({ onPress }) => (
         Você administra algum negócio local e gostaria de compartilhar
         promoções, descontos e ofertas no bairro?
       </Text>
-      <Text variant="bodyMedium">Faça parte da nossa comunidade!</Text>
+      <Text variant="bodyMedium" style={{ paddingTop: 20 }}>
+        Faça parte da nossa comunidade!
+      </Text>
     </Card.Content>
     <Card.Actions style={{ justifyContent: 'center', marginVertical: 10 }}>
       <Button mode="contained" onPress={onPress}>
-        Cadastrar Locais
+        Gerenciar Locais
       </Button>
     </Card.Actions>
   </Card>

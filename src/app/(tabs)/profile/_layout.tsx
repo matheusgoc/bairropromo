@@ -44,7 +44,7 @@ const ProfileLayout: FC = () => {
       />
       <Stack.Screen
         name="place/[id]/place-owner"
-        options={{ title: 'Definir Dono' }}
+        options={{ title: 'Associar Membros' }}
       />
       <Stack.Screen
         name="place/[id]/location/location-list"
