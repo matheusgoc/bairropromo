@@ -111,9 +111,6 @@ const usePlaceStyles = (status: OfferModel['status']) => {
     title: {
       marginBottom: 10,
     },
-    qrcodeIcon: {
-      padding: 15,
-    },
     expiration: {
       marginLeft: 75,
       paddingBottom: 10,
@@ -188,7 +185,11 @@ const LoadingSkeleton: FC = memo(() => {
               <SkeletonText width="60%" height={10} />
             </View>
             <View style={{ alignSelf: 'center' }}>
-              <Icon source="qrcode" size={25} color={theme.colors.outline} />
+              <Icon
+                source="chevron-right"
+                size={25}
+                color={theme.colors.outline}
+              />
             </View>
           </View>
           <Divider />
