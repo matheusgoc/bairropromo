@@ -2,7 +2,7 @@ import { File, UploadType } from 'expo-file-system';
 
 import ListModel from '@/models/list.model';
 import PlaceOwnerModel from '@/models/place-owner.model';
-import PlaceModel from '@/models/place.model';
+import PlaceModel, { PlaceStatus } from '@/models/place.model';
 import HttpService, { HttpError } from '@/services/http.service';
 
 export interface PlacePayload {
@@ -22,6 +22,17 @@ export interface PlaceImageUpload {
   uploadUrl: string; // short-lived presigned S3 PUT URL
   draftUrl: string; // public URL of the uploaded image, already set as the place's draft
   expiresIn: number; // seconds until uploadUrl expires
+}
+
+// Statuses an admin's review can set
+export type PlaceReviewStatus =
+  | PlaceStatus.ACTIVE
+  | PlaceStatus.PENDING
+  | PlaceStatus.BLOCKED;
+
+export interface PlaceDenial {
+  reason: string;
+  blocked: boolean; // blocks (and unpublishes) the place instead of leaving it pending
 }
 
 export interface PlaceServiceFilter {
@@ -77,6 +88,55 @@ const PlaceService = {
 
   unpublish: async (id: string): Promise<void> =>
     HttpService.patch<void>(`/places/${encodeURIComponent(id)}/unpublish`),
+
+  /** Sets the place's status (admin only). Omitting `reason` clears the previous one. */
+  review: async (
+    id: string,
+    status: PlaceReviewStatus,
+    reason?: string,
+  ): Promise<PlaceModel> =>
+    HttpService.patch<PlaceModel>(`/places/${encodeURIComponent(id)}/review`, {
+      status,
+      reason: reason?.trim() || undefined,
+    }),
+
+  /** Makes the place's draft photo/logo the live one (admin only). */
+  approveImage: async (
+    placeId: string,
+    type: PlaceImageType,
+  ): Promise<PlaceModel> =>
+    HttpService.patch<PlaceModel>(
+      `/places/${encodeURIComponent(placeId)}/images/${type}/approve`,
+    ),
+
+  /**
+   * Approves the place and its draft images
+   * Images go first, so the place only turns active once everything succeeded
+   */
+  approve: async (place: PlaceModel): Promise<PlaceModel> => {
+    if (place.draftPhoto) await PlaceService.approveImage(place.id, 'photo');
+    if (place.draftLogo) await PlaceService.approveImage(place.id, 'logo');
+
+    return PlaceService.review(place.id, PlaceStatus.ACTIVE);
+  },
+
+  /**
+   * Denies the place, leaving it pending or blocked
+   * A review never changes `published`, so a blocked place is unpublished here:
+   * first, so it's already hidden if the review fails
+   */
+  deny: async (
+    place: PlaceModel,
+    { reason, blocked }: PlaceDenial,
+  ): Promise<PlaceModel> => {
+    if (!blocked) {
+      return PlaceService.review(place.id, PlaceStatus.PENDING, reason);
+    }
+
+    if (place.published) await PlaceService.unpublish(place.id);
+
+    return PlaceService.review(place.id, PlaceStatus.BLOCKED, reason);
+  },
 
   listOwners: async (placeId: string): Promise<PlaceOwnerModel[]> => {
     const { data } = await HttpService.get<{ data: PlaceOwnerModel[] }>(

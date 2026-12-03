@@ -49,6 +49,8 @@ const useModeColors = (mode: DialogMode): ModeColors => {
 type DialogAction = {
   label: string;
   isPrimary?: boolean;
+  disabled?: boolean;
+  loading?: boolean;
   callback: () => void;
 };
 
@@ -77,6 +79,7 @@ const Dialog: FC<Props> = ({
   title,
   message,
   actions = [],
+  style,
   ...props
 }) => {
   const colors = useModeColors(mode);
@@ -84,7 +87,7 @@ const Dialog: FC<Props> = ({
 
   return (
     <Portal>
-      <PaperDialog style={styles.dialog} {...props}>
+      <PaperDialog style={[styles.dialog, style]} {...props}>
         <PaperDialog.Title style={styles.title}>{title}</PaperDialog.Title>
         <PaperDialog.Content>
           {typeof message === 'string' ? (
@@ -98,18 +101,22 @@ const Dialog: FC<Props> = ({
 
         {actions.length > 0 && (
           <PaperDialog.Actions style={{ justifyContent: 'space-between' }}>
-            {actions.map(({ label, isPrimary, callback }, index) => {
-              return (
-                <Button
-                  key={index}
-                  onPress={callback}
-                  mode="contained"
-                  buttonColor={isPrimary ? colors.accent : undefined}
-                >
-                  {label}
-                </Button>
-              );
-            })}
+            {actions.map(
+              ({ label, isPrimary, disabled, loading, callback }, index) => {
+                return (
+                  <Button
+                    key={index}
+                    onPress={callback}
+                    mode="contained"
+                    disabled={disabled}
+                    loading={loading}
+                    buttonColor={isPrimary ? colors.accent : undefined}
+                  >
+                    {label}
+                  </Button>
+                );
+              },
+            )}
           </PaperDialog.Actions>
         )}
       </PaperDialog>

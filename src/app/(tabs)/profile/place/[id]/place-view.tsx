@@ -20,11 +20,13 @@ import {
 
 import Dialog from '@/components/ui/dialog';
 import PlaceErrorState from '@/components/ui/place-error-state';
+import PlaceReviewDialog from '@/components/ui/place-review-dialog';
 import PlaceStatusBadge from '@/components/ui/place-status-badge';
 import SkeletonCircle from '@/components/ui/skeleton/skeleton-circle';
 import SkeletonText from '@/components/ui/skeleton/skeleton-text';
 import useAppTheme from '@/hooks/use-app-theme';
 import usePlaceImageUpload from '@/hooks/use-place-image-upload';
+import { useProfile } from '@/hooks/use-profile';
 import OfferModel from '@/models/offer.model';
 import PlaceLocationModel from '@/models/place-location.model';
 import PlaceModel, { PlaceStatus } from '@/models/place.model';
@@ -45,6 +47,10 @@ const PlaceView: FC = () => {
   const [confirmDialogVisible, setConfirmDialogVisible] = useState(false);
   const [notApprovedDialogVisible, setNotApprovedDialogVisible] =
     useState(false);
+  const [reviewDialogVisible, setReviewDialogVisible] = useState(false);
+
+  const { data: profile } = useProfile();
+  const isAdmin = profile?.role === 'admin';
 
   const {
     data: place,
@@ -326,6 +332,19 @@ const PlaceView: FC = () => {
             {place.description}
           </Text>
         )}
+        {isAdmin && (
+          <Button
+            mode="contained-tonal"
+            disabled={
+              isToggling || isRefetching || isUploadingLogo || isUploadingPhoto
+            }
+            onPress={() => setReviewDialogVisible(true)}
+            icon="clipboard-check-outline"
+            style={{ marginHorizontal: 20, marginTop: 20 }}
+          >
+            Revisar Local
+          </Button>
+        )}
         <Button
           mode="contained"
           loading={isToggling || isRefetching}
@@ -405,6 +424,13 @@ const PlaceView: FC = () => {
           },
         ]}
       />
+      {isAdmin && (
+        <PlaceReviewDialog
+          place={place}
+          visible={reviewDialogVisible}
+          onDismiss={() => setReviewDialogVisible(false)}
+        />
+      )}
     </View>
   );
 };
