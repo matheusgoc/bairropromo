@@ -63,6 +63,58 @@ export function formatCountdown(totalSeconds: number): string {
   return `${minutes}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
+// required criteria mirror the Cognito pool's password policy.
+export const PASSWORD_CRITERIA = [
+  {
+    label: 'Mínimo de 8 caracteres (obrigatório)',
+    test: (v: string) => v.length >= 8,
+    required: true,
+  },
+  {
+    label: 'Uma letra maiúscula (A-Z)',
+    test: (v: string) => /[A-Z]/.test(v),
+    required: false,
+  },
+  {
+    label: 'Uma letra minúscula (a-z) (obrigatório)',
+    test: (v: string) => /[a-z]/.test(v),
+    required: true,
+  },
+  {
+    label: 'Um número (0-9)',
+    test: (v: string) => /[0-9]/.test(v),
+    required: false,
+  },
+  {
+    label: 'Um caractere especial (!@#$%...)',
+    test: (v: string) => /[^A-Za-z0-9]/.test(v),
+    required: false,
+  },
+] as const;
+
+// Minimum criteria met to accept a password, beyond the required ones
+const PASSWORD_MIN_CRITERIA = 4;
+
+/**
+ * Which password criteria are met, and whether the password is accepted:
+ * every required criterion, and at least 4 criteria in all
+ */
+export function getPasswordStrength(password: string) {
+  const criteria = PASSWORD_CRITERIA.map((c) => ({
+    label: c.label,
+    met: c.test(password),
+    required: c.required,
+  }));
+  const metCount = criteria.filter((c) => c.met).length;
+  const requiredMet = criteria.every((c) => c.met || !c.required);
+
+  return {
+    criteria,
+    metCount,
+    canSubmit: requiredMet && metCount >= PASSWORD_MIN_CRITERIA,
+  };
+}
+
 /**
  * Turns DDMMYYYY date to YYYY-MM-DD format
  */

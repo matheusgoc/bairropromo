@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import {
+  confirmResetPassword,
   fetchAuthSession,
+  resetPassword,
   signIn,
   signOut,
   updateUserAttributes,
@@ -11,9 +13,11 @@ import AuthService from './auth.service';
 
 jest.mock('aws-amplify/auth', () => ({
   autoSignIn: jest.fn(),
+  confirmResetPassword: jest.fn(),
   confirmSignUp: jest.fn(),
   fetchAuthSession: jest.fn(),
   resendSignUpCode: jest.fn(),
+  resetPassword: jest.fn(),
   signIn: jest.fn(),
   signOut: jest.fn(),
   signUp: jest.fn(),
@@ -130,6 +134,51 @@ describe('AuthService.signIn', () => {
     await expect(AuthService.signIn(credentials)).rejects.toThrow(
       'Unsupported sign-in step: RESET_PASSWORD',
     );
+  });
+});
+
+describe('AuthService.resetPassword', () => {
+  const mockReset = jest.mocked(resetPassword);
+
+  it('requests a code for the trimmed email', async () => {
+    await AuthService.resetPassword(' ana@example.com ');
+
+    expect(mockReset).toHaveBeenCalledWith({ username: 'ana@example.com' });
+  });
+
+  it('throws Cognito errors as is', async () => {
+    mockReset.mockRejectedValueOnce(cognitoError('InvalidParameterException'));
+
+    await expect(
+      AuthService.resetPassword('ana@example.com'),
+    ).rejects.toMatchObject({ name: 'InvalidParameterException' });
+  });
+});
+
+describe('AuthService.confirmResetPassword', () => {
+  const mockConfirm = jest.mocked(confirmResetPassword);
+  const payload = {
+    email: ' ana@example.com ',
+    code: '123456',
+    password: 'Secret123',
+  };
+
+  it('sends the code and the new password together', async () => {
+    await AuthService.confirmResetPassword(payload);
+
+    expect(mockConfirm).toHaveBeenCalledWith({
+      username: 'ana@example.com',
+      confirmationCode: '123456',
+      newPassword: 'Secret123',
+    });
+  });
+
+  it('throws Cognito errors as is', async () => {
+    mockConfirm.mockRejectedValueOnce(cognitoError('CodeMismatchException'));
+
+    await expect(
+      AuthService.confirmResetPassword(payload),
+    ).rejects.toMatchObject({ name: 'CodeMismatchException' });
   });
 });
 

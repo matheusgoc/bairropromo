@@ -4,10 +4,6 @@ import AuthService, { AuthIdentity } from '@/services/auth.service';
 import HttpService, { HttpError } from '@/services/http.service';
 import { useSignupStore } from '@/stores/signup.store';
 
-export interface ResetPayload {
-  email: string;
-}
-
 export interface ApplyPayload {
   plan: 'monthly' | 'yearly';
 }
@@ -191,10 +187,6 @@ const ProfileService = {
    * sends no body: the API ignores a non-admin's `id`/`type`
    */
   convert: () => HttpService.patch<ProfileModel>('/profile/convert'),
-
-  resetPassword: async (_data: ResetPayload): Promise<void> => {
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-  },
 
   /**
    * creates the API profile for the signed-in Cognito user

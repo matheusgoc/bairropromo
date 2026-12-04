@@ -90,8 +90,8 @@ Main tabs: **Offer**, **Place**, **Profile**. The Profile tab contains nested bu
 
 ### Onboarding Flow (`src/app/onboard/`)
 
-Ten-screen sequence shown only on first launch:
-`welcome → call → gate → signin → reset → signup → password → confirmation → apply → success`
+Eleven-screen sequence shown only on first launch:
+`welcome → call → gate → signin → reset → new-password → signup → password → confirmation → apply → success`
 
 Sign-up runs through Cognito (Amplify Auth), then the API:
 
@@ -107,6 +107,11 @@ Sign-in (`onboard-signin`) runs `AuthService.signIn` (Cognito `USER_SRP_AUTH`):
 - Unconfirmed email (Amplify returns the `CONFIRM_SIGN_UP` step, not an error, and only for the right password): resends the code and opens `onboard-confirmation`. After confirming, the user signs in again.
 - The pool has `preventUserExistenceErrors`, so a wrong email and a wrong password are both `NotAuthorizedException`.
 
+Forgot password (`onboard-reset` → `onboard-new-password`). Cognito can't check the code alone, so it takes two calls:
+
+1. `onboard-reset` calls `AuthService.resetPassword`, which emails a 6-digit code. An email with no account also succeeds, with no email sent, so the dialog and the next screen are the same either way. `InvalidParameterException` means the email was never confirmed: the screen offers to confirm it first (`useConfirmEmail`, then `onboard-confirmation`).
+2. `onboard-new-password` sends the code and the new password together (`confirmResetPassword`). A wrong code, and an email with no account, are `CodeMismatchException`. It then signs in with the new password and continues as after a regular sign-in (`useLoadProfileAfterSignIn`). `leaveTo(navigate, 2)` closes both reset screens first. If that sign-in fails, it opens `onboard-signin` with the email filled in (`email` route param).
+
 Before sign-in, `onboard-gate` checks `signup.store`. At step `password` or `confirmation` it asks whether to continue the sign-up there. At step `profile`, sign-in is itself the missing step, with the email already filled in.
 
 Whether the API profile exists is decided from `signup.store`, not the API: the store keeps a sign-up until `POST /profile` succeeds. Entering the tabs runs `useCompletePendingSignup()` in `(tabs)/_layout.tsx`. It creates the profile when the store still holds the signed-in user's sign-up (e.g. the app was killed between the Cognito sign-in and `POST /profile`), and makes no request otherwise.
@@ -117,7 +122,7 @@ Thin business-logic layer consumed by React Query hooks:
 
 - `place.service.ts`, `offer.service.ts`, `location.service.ts` — CRUD for business entities. `PlaceService.approve` / `deny` are the admin review (`PlaceReviewDialog` on the profile place view, `role === 'admin'` only). `approve` first promotes the draft photo/logo (`PATCH /places/{id}/images/{type}/approve`), then reviews the place as `active`. `deny` reviews it as `pending` with a reason, or as `blocked`. The review endpoint never changes `published`, so blocking a published place unpublishes it first
 - `category.service.ts` — place categories from the API (`GET /categories`)
-- `auth.service.ts` — Cognito via Amplify Auth (sign-up, confirmation, auto sign-in, sign-in, session, token refresh, ID-token identity, name update, sign-out). The only module that imports `aws-amplify`. `refreshSession` forces `fetchAuthSession({ forceRefresh: true })` and returns `null` when the session is over: an expired refresh token comes back from Amplify as no tokens, and a revoked token or a deleted user as one of `SESSION_ENDED_ERRORS`. It throws on other errors (offline, throttled), when the session is still good
+- `auth.service.ts` — Cognito via Amplify Auth (sign-up, confirmation, auto sign-in, sign-in, password reset, session, token refresh, ID-token identity, name update, sign-out). The only module that imports `aws-amplify`. `refreshSession` forces `fetchAuthSession({ forceRefresh: true })` and returns `null` when the session is over: an expired refresh token comes back from Amplify as no tokens, and a revoked token or a deleted user as one of `SESSION_ENDED_ERRORS`. It throws on other errors (offline, throttled), when the session is still good
 - `session.service.ts` — the ID token for each API request. `getIdToken` returns the stored token, or first renews it when `expiresAt` is within `SESSION_REFRESH_MARGIN_MS` (60 s). Concurrent requests share one refresh. When the refresh token is rejected it signs out (`expireSession`) and throws `SessionExpiredError`. `http.service` calls it before every request and, on a 401 sent with a token, calls `refresh(token)` and retries once
 - `profile.service.ts` — user profile. `get` calls `GET /profile` (404 means the sign-up never reached `POST /profile`, since profiles are never deleted). `signup` calls `POST /profile`. `update` calls `PUT /profile` (never sends the email), then `AuthService.updateName`; it throws when either fails, and saving again repeats both. `convert` calls `PATCH /profile/convert` (no body) to make a customer an owner: the profile view's `Gerenciar Locais` button asks a `customer` to confirm, then runs it before opening the place list, and goes straight there for any other role. `create` builds that request from the stored sign-up form, or from the ID token's name and email when the form is missing or belongs to another email; on a 409 it loads the existing profile instead, and it clears `signup.store` once done. `completePendingSignup` calls `create` only when the store holds the signed-in user's sign-up (a local check). `loadAfterSignIn` finishes a pending sign-up, otherwise loads the profile, and still creates it on a 404 (stored data lost, e.g. after a reinstall)
 - `alert.service.ts`, `toast.service.ts` — native UI helpers
@@ -134,6 +139,7 @@ TypeScript interfaces for all domain objects: `profile`, `place`, `offer`, `plac
 - `use-place-image-upload` — image picker + upload for place photos
 - `use-snackbar` — imperative snackbar API
 - `use-countdown` — seconds countdown with `restart()` (e.g. resend-code timers)
+- `use-sign-in` — what follows a Cognito sign-in, shared by `onboard-signin` and `onboard-new-password`: `useLoadProfileAfterSignIn(leave)` (loads or creates the profile, then opens `onboard-apply` or the tabs), `useConfirmEmail()` (resends the sign-up code for an unconfirmed email, then opens the code screen), and `leaveTo(navigate, count)` (closes `count` screens, then navigates)
 - `use-profile` — `profileQuery` (`['profile']` → `GET /profile`) and `useProfile()`, used by every profile read. The root layout's `AppBootstrap` uses it to sync the subscription status, and removes it on sign-out. Also `useCompletePendingSignup()` (see Onboarding Flow)
 
 ### State (`src/stores/`)
@@ -151,7 +157,7 @@ Zustand stores, persisted to AsyncStorage where noted:
 
 ### Form Pattern
 
-All forms use `react-hook-form`. Controlled inputs live in `src/components/form/`: `text-input`, `phone-input`, `select-input`, `date-time-input`, `switch`, `code-input` (one cell per digit, via `react-native-confirmation-code-field`). Phone and birth-date fields use `react-native-mask-input` for formatting. Date-time fields (e.g. an offer's start/end) use `date-time-input`, which holds a `Date | null` and opens `react-native-paper-dates` pickers; when no time is picked it applies its `defaultTime` (`START_OF_DAY` / `END_OF_DAY` in `src/constants.tsx`).
+All forms use `react-hook-form`. Controlled inputs live in `src/components/form/`: `text-input`, `phone-input`, `select-input`, `date-time-input`, `switch`, `code-input` (one cell per digit, via `react-native-confirmation-code-field`), `password-fields` (password and confirmation with the strength bar and criteria, shared by `onboard-password` and `onboard-new-password`; the parent enables its submit with `getPasswordStrength(password).canSubmit` from `src/helpers.ts`). Phone and birth-date fields use `react-native-mask-input` for formatting. Date-time fields (e.g. an offer's start/end) use `date-time-input`, which holds a `Date | null` and opens `react-native-paper-dates` pickers; when no time is picked it applies its `defaultTime` (`START_OF_DAY` / `END_OF_DAY` in `src/constants.tsx`).
 
 ### Build Profiles (EAS)
 

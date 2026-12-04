@@ -88,6 +88,10 @@ const Router: FC = () => (
       options={{ headerShown: false }}
     />
     <Stack.Screen
+      name="onboard/onboard-new-password"
+      options={{ headerShown: false }}
+    />
+    <Stack.Screen
       name="onboard/onboard-signup"
       options={{ headerShown: false }}
     />

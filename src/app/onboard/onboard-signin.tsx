@@ -1,5 +1,5 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { router } from 'expo-router';
+import { useMutation } from '@tanstack/react-query';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useForm } from 'react-hook-form';
 import { View } from 'react-native';
 import { Button, Divider, Text } from 'react-native-paper';
@@ -7,7 +7,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import TextInput from '@/components/form/text-input';
 import { useAuth } from '@/hooks/use-auth';
-import { profileQuery } from '@/hooks/use-profile';
+import {
+  leaveTo,
+  useConfirmEmail,
+  useLoadProfileAfterSignIn,
+} from '@/hooks/use-sign-in';
 import AuthService, {
   LIMIT_EXCEEDED_ERROR,
   NOT_AUTHORIZED_ERROR,
@@ -15,7 +19,6 @@ import AuthService, {
   TOO_MANY_REQUESTS_ERROR,
   USER_NOT_FOUND_ERROR,
 } from '@/services/auth.service';
-import ProfileService from '@/services/profile.service';
 import ToastService from '@/services/toast.service';
 import { useSignupStore } from '@/stores/signup.store';
 
@@ -39,82 +42,37 @@ const signInError = (error: Error): [string, string?] => {
   return ['Não foi possível entrar.', 'Tente novamente.'];
 };
 
-// closes the sheet screen and navigates
-const leaveTo = (navigate: () => void) => {
-  router.dismiss();
-  setTimeout(navigate, 0);
-};
-
 const OnboardSignin = () => {
-  const queryClient = useQueryClient();
   const { setSession } = useAuth();
+  // e.g. after a password reset whose sign-in failed
+  const params = useLocalSearchParams<{ email?: string }>();
 
   const form = useSignupStore((s) => s.form);
   const step = useSignupStore((s) => s.step);
   const pendingEmail = useSignupStore((s) => s.pendingEmail);
-  const setStep = useSignupStore((s) => s.setStep);
 
   const { control, handleSubmit } = useForm<SignInPayload>({
-    defaultValues: { email: pendingEmail ?? form?.email ?? '', password: '' },
-  });
-
-  /**
-   * Signed in - loads or create a profile (when not yet created)
-   *
-   * create the profile if the signup store still holds it otherwise load it
-   * through the query, so it's one request with the root layout's
-   * always fresh: the cache may be another account's
-   */
-  const loadProfile = useMutation({
-    mutationFn: () =>
-      ProfileService.loadAfterSignIn(() =>
-        queryClient.fetchQuery({ ...profileQuery, staleTime: 0 }),
-      ),
-    onSuccess: (profile) => {
-      queryClient.setQueryData(profileQuery.queryKey, profile);
-      leaveTo(() =>
-        profile.subscriptionStatus === 'not_applied'
-          ? router.push('/onboard/onboard-apply')
-          : router.replace('/(tabs)/place/place-list'),
-      );
+    defaultValues: {
+      email: params.email ?? pendingEmail ?? form?.email ?? '',
+      password: '',
     },
-    onError: () =>
-      ToastService.error(
-        'Não foi possível carregar seu cadastro.',
-        'Tente novamente.',
-      ),
   });
 
-  const resend = useMutation({ mutationFn: AuthService.resendSignUpCode });
+  const loadProfile = useLoadProfileAfterSignIn((navigate) =>
+    leaveTo(navigate),
+  );
 
-  /**
-   *  Right password, unconfirmed email
-   *
-   *  send a new code (note: the sign-up's may have expired)
-   *  continue the sign-up from the code screen
-   */
-  const confirmEmail = (email: string) => {
-    setStep('confirmation', email);
-    resend.mutate(email, {
-      onSuccess: () =>
-        ToastService.success(
-          'Confirme seu e-mail',
-          'Enviamos um código para o seu e-mail.',
-        ),
-      onError: () =>
-        ToastService.warn(
-          'Confirme seu e-mail',
-          'Não foi possível enviar o código. Peça um novo.',
-        ),
-      onSettled: () =>
-        leaveTo(() => router.push('/onboard/onboard-confirmation')),
-    });
-  };
+  // right password, unconfirmed email: continue the sign-up from the code screen
+  const { confirmEmail, isPending: isConfirmPending } = useConfirmEmail();
 
   const signIn = useMutation({
     mutationFn: AuthService.signIn,
     onSuccess: (result, { email }) => {
-      if (!result.isSignedIn) return confirmEmail(email.trim());
+      if (!result.isSignedIn) {
+        return confirmEmail(email.trim(), () =>
+          leaveTo(() => router.push('/onboard/onboard-confirmation')),
+        );
+      }
       setSession(result.session);
       loadProfile.mutate();
     },
@@ -124,7 +82,7 @@ const OnboardSignin = () => {
   const onSignup = () => leaveTo(() => router.push('/onboard/onboard-signup'));
 
   const isPending =
-    signIn.isPending || loadProfile.isPending || resend.isPending;
+    signIn.isPending || loadProfile.isPending || isConfirmPending;
 
   return (
     <SafeAreaView

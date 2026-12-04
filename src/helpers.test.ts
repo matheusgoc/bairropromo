@@ -3,6 +3,7 @@ import { describe, expect, it } from '@jest/globals';
 import { END_OF_DAY, START_OF_DAY } from './constants';
 import {
   formatCountdown,
+  getPasswordStrength,
   timeOf,
   toIsoDate,
   toIsoDateTime,
@@ -95,5 +96,44 @@ describe('toIsoDate', () => {
 
   it('accepts leap days', () => {
     expect(toIsoDate('29022000')).toBe('2000-02-29');
+  });
+});
+
+describe('getPasswordStrength', () => {
+  it('meets nothing for an empty password', () => {
+    expect(getPasswordStrength('')).toMatchObject({
+      metCount: 0,
+      canSubmit: false,
+    });
+  });
+
+  it('refuses a password with only the required criteria', () => {
+    // 8+ characters and a lowercase letter
+    expect(getPasswordStrength('abcdefgh')).toMatchObject({
+      metCount: 2,
+      canSubmit: false,
+    });
+  });
+
+  it('refuses 4 criteria without a required one', () => {
+    // uppercase, lowercase, number, special, but only 6 characters
+    expect(getPasswordStrength('Ab1!cd')).toMatchObject({
+      metCount: 4,
+      canSubmit: false,
+    });
+  });
+
+  it('accepts the required criteria and 4 in all', () => {
+    expect(getPasswordStrength('abcdefg1A')).toMatchObject({
+      metCount: 4,
+      canSubmit: true,
+    });
+  });
+
+  it('accepts every criterion', () => {
+    const { criteria, metCount, canSubmit } = getPasswordStrength('Abcdef1!');
+    expect(metCount).toBe(5);
+    expect(canSubmit).toBe(true);
+    expect(criteria.every((c) => c.met)).toBe(true);
   });
 });

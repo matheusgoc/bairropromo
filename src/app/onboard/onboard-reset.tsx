@@ -1,32 +1,71 @@
 import { useMutation } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { FC, useState } from 'react';
-import { useForm, useWatch } from 'react-hook-form';
+import { useForm } from 'react-hook-form';
 import { View } from 'react-native';
 import { Button, Dialog, Portal, Text } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import TextInput from '@/components/form/text-input';
-import ProfileService, { ResetPayload } from '@/services/profile.service';
+import { useConfirmEmail } from '@/hooks/use-sign-in';
+import AuthService, {
+  INVALID_PARAMETER_ERROR,
+  TOO_MANY_ATTEMPTS_ERRORS,
+} from '@/services/auth.service';
 import ToastService from '@/services/toast.service';
 
-const OnboardReset: FC = () => {
-  const [dialogVisible, setDialogVisible] = useState(false);
+interface ResetForm {
+  email: string;
+}
 
-  const { control, handleSubmit } = useForm<ResetPayload>({
+// code sent (or simulated for an unknown email), or the email was never confirmed
+type ResetDialog = { type: 'sent' | 'unconfirmed'; email: string } | null;
+
+const OnboardReset: FC = () => {
+  const [dialog, setDialog] = useState<ResetDialog>(null);
+
+  const { control, handleSubmit } = useForm<ResetForm>({
     defaultValues: { email: '' },
   });
 
-  const email = useWatch({ control, name: 'email' });
+  const { confirmEmail, isPending: isConfirmPending } = useConfirmEmail();
 
   const { mutate, isPending } = useMutation({
-    mutationFn: (data: ResetPayload) => ProfileService.resetPassword(data),
-    onSuccess: () => setDialogVisible(true),
-    onError: () =>
-      ToastService.error('Não foi possível enviar o e-mail. Tente novamente.'),
+    mutationFn: (email: string) => AuthService.resetPassword(email),
+    onSuccess: (_, email) => setDialog({ type: 'sent', email }),
+    onError: (error, email) => {
+      if (error.name === INVALID_PARAMETER_ERROR) {
+        setDialog({ type: 'unconfirmed', email });
+        return;
+      }
+      if (TOO_MANY_ATTEMPTS_ERRORS.includes(error.name)) {
+        ToastService.error(
+          'Muitas tentativas.',
+          'Aguarde alguns minutos e tente novamente.',
+        );
+        return;
+      }
+      ToastService.error('Não foi possível enviar o e-mail. Tente novamente.');
+    },
   });
 
-  const handleDone = () => router.replace('/(tabs)/place/place-list');
+  // the new password screen, whether or not the account exists
+  const onCodeSent = () => {
+    if (!dialog) return;
+    setDialog(null);
+    router.push({
+      pathname: '/onboard/onboard-new-password',
+      params: { email: dialog.email },
+    });
+  };
+
+  const onConfirmEmail = () => {
+    if (!dialog) return;
+    confirmEmail(dialog.email, () => {
+      setDialog(null);
+      router.push('/onboard/onboard-confirmation');
+    });
+  };
 
   return (
     <SafeAreaView style={{ flex: 1, paddingHorizontal: 24 }}>
@@ -51,36 +90,70 @@ const OnboardReset: FC = () => {
       <View style={{ paddingBottom: 16 }}>
         <Button
           mode="contained"
-          onPress={() => handleSubmit((data) => mutate(data))()}
+          onPress={() => handleSubmit(({ email }) => mutate(email.trim()))()}
           loading={isPending}
-          disabled={isPending}
+          disabled={isPending || isConfirmPending}
           labelStyle={{ fontSize: 16 }}
         >
           Alterar Senha
         </Button>
       </View>
       <Portal>
-        <Dialog visible={dialogVisible} onDismiss={handleDone}>
+        <Dialog visible={dialog?.type === 'sent'} onDismiss={onCodeSent}>
           <Dialog.Icon icon="email-check-outline" />
           <Dialog.Title style={{ textAlign: 'center' }}>
-            E-mail enviado!
+            Código enviado!
           </Dialog.Title>
           <Dialog.Content>
             <Text variant="bodyMedium">
-              Enviamos as instruções para redefinição da sua senha para{' '}
-              <Text style={{ fontWeight: 'bold' }}>{email}</Text>.
+              Se houver uma conta com o e-mail{' '}
+              <Text style={{ fontWeight: 'bold' }}>{dialog?.email}</Text>,
+              enviamos um código de 6 dígitos para redefinir sua senha.
             </Text>
             <Text variant="bodyMedium" style={{ marginTop: 12 }}>
-              Acesse sua caixa de entrada e siga o link que enviamos. Caso não
-              encontre, verifique também a pasta de spam ou lixo eletrônico.
+              Caso não encontre o e-mail, verifique também a pasta de spam ou
+              lixo eletrônico.
             </Text>
             <Text variant="bodyMedium" style={{ marginTop: 12 }}>
-              O link de redefinição é válido por 24 horas.
+              O código é válido por 1 hora.
             </Text>
           </Dialog.Content>
           <Dialog.Actions>
-            <Button mode="contained" onPress={handleDone}>
+            <Button mode="contained" onPress={onCodeSent}>
               Entendi
+            </Button>
+          </Dialog.Actions>
+        </Dialog>
+        <Dialog
+          visible={dialog?.type === 'unconfirmed'}
+          onDismiss={() => !isConfirmPending && setDialog(null)}
+        >
+          <Dialog.Icon icon="email-alert-outline" />
+          <Dialog.Title style={{ textAlign: 'center' }}>
+            Confirme seu e-mail
+          </Dialog.Title>
+          <Dialog.Content>
+            <Text variant="bodyMedium">
+              O e-mail{' '}
+              <Text style={{ fontWeight: 'bold' }}>{dialog?.email}</Text> ainda
+              não foi confirmado. Confirme-o primeiro para poder redefinir sua
+              senha.
+            </Text>
+            <Text variant="bodyMedium" style={{ marginTop: 12 }}>
+              Enviaremos um código de confirmação para ele.
+            </Text>
+          </Dialog.Content>
+          <Dialog.Actions>
+            <Button onPress={() => setDialog(null)} disabled={isConfirmPending}>
+              Cancelar
+            </Button>
+            <Button
+              mode="contained"
+              onPress={onConfirmEmail}
+              loading={isConfirmPending}
+              disabled={isConfirmPending}
+            >
+              Confirmar e-mail
             </Button>
           </Dialog.Actions>
         </Dialog>

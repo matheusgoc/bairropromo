@@ -1,9 +1,11 @@
 import {
   type AuthTokens,
   autoSignIn,
+  confirmResetPassword,
   confirmSignUp,
   fetchAuthSession,
   resendSignUpCode,
+  resetPassword,
   signIn,
   signOut,
   signUp,
@@ -22,8 +24,17 @@ export const NOT_AUTHORIZED_ERROR = 'NotAuthorizedException';
 export const USER_NOT_FOUND_ERROR = 'UserNotFoundException';
 export const TOO_MANY_REQUESTS_ERROR = 'TooManyRequestsException';
 export const LIMIT_EXCEEDED_ERROR = 'LimitExceededException';
+export const TOO_MANY_FAILED_ATTEMPTS_ERROR = 'TooManyFailedAttemptsException';
+export const INVALID_PARAMETER_ERROR = 'InvalidParameterException';
 export const USER_ALREADY_AUTHENTICATED_ERROR =
   'UserAlreadyAuthenticatedException';
+
+// too many requests or attempts: wait before trying again
+export const TOO_MANY_ATTEMPTS_ERRORS = [
+  TOO_MANY_REQUESTS_ERROR,
+  LIMIT_EXCEEDED_ERROR,
+  TOO_MANY_FAILED_ATTEMPTS_ERROR,
+];
 
 // errors thrown on a token refresh that ended the session: Amplify clears its tokens
 // (an expired refresh token is NotAuthorizedException, which Amplify returns as no tokens)
@@ -50,6 +61,12 @@ export interface ConfirmSignUpPayload {
 
 export interface SignInPayload {
   email: string;
+  password: string;
+}
+
+export interface ConfirmResetPasswordPayload {
+  email: string;
+  code: string;
   password: string;
 }
 
@@ -181,6 +198,36 @@ const AuthService = {
     }
     // MFA, new password, reset password... the pool doesn't use them
     throw new Error(`Unsupported sign-in step: ${result.nextStep.signInStep}`);
+  },
+
+  /**
+   * Emails a 6-digit code to reset the password
+   *
+   * the pool hides whether the account exists (preventUserExistenceErrors):
+   * an unknown email also succeeds, with no email sent
+   * an email never confirmed may throw InvalidParameterException instead
+   */
+  resetPassword: async (email: string): Promise<void> => {
+    await resetPassword({ username: email.trim() });
+  },
+
+  /**
+   * Checks the code and sets the new password, in one call:
+   * Cognito can't check the code alone
+   *
+   * an unknown email throws CodeMismatchException, like a wrong code
+   * the user is not signed in afterwards
+   */
+  confirmResetPassword: async ({
+    email,
+    code,
+    password,
+  }: ConfirmResetPasswordPayload): Promise<void> => {
+    await confirmResetPassword({
+      username: email.trim(),
+      confirmationCode: code,
+      newPassword: password,
+    });
   },
 
   /**
