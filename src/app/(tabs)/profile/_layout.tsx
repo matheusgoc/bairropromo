@@ -14,6 +14,10 @@ const ProfileLayout: FC = () => {
       />
       <Stack.Screen name="profile-form" options={{ title: 'Minha Conta' }} />
       <Stack.Screen
+        name="profile-password"
+        options={{ title: 'Alterar Senha' }}
+      />
+      <Stack.Screen
         name="place/place-list"
         options={{
           title: 'Meus Locais',

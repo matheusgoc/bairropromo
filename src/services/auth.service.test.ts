@@ -5,11 +5,15 @@ import {
   resetPassword,
   signIn,
   signOut,
+  updatePassword,
   updateUserAttributes,
 } from 'aws-amplify/auth';
 import { cognitoUserPoolsTokenProvider } from 'aws-amplify/auth/cognito';
 
-import AuthService from './auth.service';
+import AuthService, {
+  isSessionEndedError,
+  isTooManyAttemptsError,
+} from './auth.service';
 
 jest.mock('aws-amplify/auth', () => ({
   autoSignIn: jest.fn(),
@@ -21,6 +25,7 @@ jest.mock('aws-amplify/auth', () => ({
   signIn: jest.fn(),
   signOut: jest.fn(),
   signUp: jest.fn(),
+  updatePassword: jest.fn(),
   updateUserAttributes: jest.fn(),
 }));
 jest.mock('aws-amplify/auth/cognito', () => ({
@@ -179,6 +184,76 @@ describe('AuthService.confirmResetPassword', () => {
     await expect(
       AuthService.confirmResetPassword(payload),
     ).rejects.toMatchObject({ name: 'CodeMismatchException' });
+  });
+});
+
+describe('AuthService.changePassword', () => {
+  const mockUpdatePassword = jest.mocked(updatePassword);
+  const payload = { currentPassword: 'Old12345', newPassword: 'New12345!' };
+
+  it('sends the current and the new password', async () => {
+    await AuthService.changePassword(payload);
+
+    expect(mockUpdatePassword).toHaveBeenCalledWith({
+      oldPassword: 'Old12345',
+      newPassword: 'New12345!',
+    });
+  });
+
+  it('throws a wrong current password as is', async () => {
+    mockUpdatePassword.mockRejectedValueOnce(
+      cognitoError('NotAuthorizedException'),
+    );
+
+    await expect(AuthService.changePassword(payload)).rejects.toMatchObject({
+      name: 'NotAuthorizedException',
+    });
+  });
+});
+
+describe('isTooManyAttemptsError', () => {
+  it.each([
+    'TooManyRequestsException',
+    'LimitExceededException',
+    'TooManyFailedAttemptsException',
+  ])('is true for %s', (name) => {
+    expect(isTooManyAttemptsError(cognitoError(name))).toBe(true);
+  });
+
+  it('is true for a sign-in with too many wrong passwords', () => {
+    const error = Object.assign(new Error('Password attempts exceeded'), {
+      name: 'NotAuthorizedException',
+    });
+    expect(isTooManyAttemptsError(error)).toBe(true);
+  });
+
+  it('is false for a wrong password or another error', () => {
+    expect(isTooManyAttemptsError(cognitoError('NotAuthorizedException'))).toBe(
+      false,
+    );
+    expect(isTooManyAttemptsError(cognitoError('NetworkError'))).toBe(false);
+  });
+});
+
+describe('isSessionEndedError', () => {
+  it('is true when Amplify holds no tokens', () => {
+    expect(
+      isSessionEndedError(cognitoError('UserUnAuthenticatedException')),
+    ).toBe(true);
+  });
+
+  it('is true for a revoked access token', () => {
+    const error = Object.assign(new Error('Access Token has been revoked'), {
+      name: 'NotAuthorizedException',
+    });
+    expect(isSessionEndedError(error)).toBe(true);
+  });
+
+  it('is false for a wrong password', () => {
+    const error = Object.assign(new Error('Incorrect username or password.'), {
+      name: 'NotAuthorizedException',
+    });
+    expect(isSessionEndedError(error)).toBe(false);
   });
 });
 

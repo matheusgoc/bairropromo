@@ -263,6 +263,14 @@ const ProfileView: FC = () => {
           Minha Conta
         </Button>
         <Button
+          icon="lock-reset"
+          mode="outlined"
+          onPress={() => router.navigate('/profile/profile-password')}
+          style={{ marginTop: 12 }}
+        >
+          Alterar minha senha
+        </Button>
+        <Button
           icon="logout"
           onPress={handleSignOut}
           loading={isSigningOut}

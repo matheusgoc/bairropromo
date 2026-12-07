@@ -10,7 +10,7 @@ import TextInput from '@/components/form/text-input';
 import { useConfirmEmail } from '@/hooks/use-sign-in';
 import AuthService, {
   INVALID_PARAMETER_ERROR,
-  TOO_MANY_ATTEMPTS_ERRORS,
+  isTooManyAttemptsError,
 } from '@/services/auth.service';
 import ToastService from '@/services/toast.service';
 
@@ -38,7 +38,7 @@ const OnboardReset: FC = () => {
         setDialog({ type: 'unconfirmed', email });
         return;
       }
-      if (TOO_MANY_ATTEMPTS_ERRORS.includes(error.name)) {
+      if (isTooManyAttemptsError(error)) {
         ToastService.error(
           'Muitas tentativas.',
           'Aguarde alguns minutos e tente novamente.',

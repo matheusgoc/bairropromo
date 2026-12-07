@@ -13,10 +13,9 @@ import {
   useLoadProfileAfterSignIn,
 } from '@/hooks/use-sign-in';
 import AuthService, {
-  LIMIT_EXCEEDED_ERROR,
+  isTooManyAttemptsError,
   NOT_AUTHORIZED_ERROR,
   SignInPayload,
-  TOO_MANY_REQUESTS_ERROR,
   USER_NOT_FOUND_ERROR,
 } from '@/services/auth.service';
 import ToastService from '@/services/toast.service';
@@ -24,12 +23,7 @@ import { useSignupStore } from '@/stores/signup.store';
 
 // toast title and message for a failed sign-in
 const signInError = (error: Error): [string, string?] => {
-  const tooManyAttempts =
-    error.name === TOO_MANY_REQUESTS_ERROR ||
-    error.name === LIMIT_EXCEEDED_ERROR ||
-    (error.name === NOT_AUTHORIZED_ERROR &&
-      /attempts exceeded/i.test(error.message));
-  if (tooManyAttempts) {
+  if (isTooManyAttemptsError(error)) {
     return ['Muitas tentativas.', 'Aguarde alguns minutos e tente novamente.'];
   }
   if (

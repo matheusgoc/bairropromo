@@ -21,7 +21,7 @@ import AuthService, {
   CODE_MISMATCH_ERROR,
   EXPIRED_CODE_ERROR,
   INVALID_PASSWORD_ERROR,
-  TOO_MANY_ATTEMPTS_ERRORS,
+  isTooManyAttemptsError,
 } from '@/services/auth.service';
 import ToastService from '@/services/toast.service';
 import { DefaultTheme } from '@/types';
@@ -111,7 +111,7 @@ const OnboardNewPassword: FC = () => {
         );
         return;
       }
-      if (TOO_MANY_ATTEMPTS_ERRORS.includes(error.name)) {
+      if (isTooManyAttemptsError(error)) {
         tooManyAttempts();
         return;
       }
@@ -150,7 +150,7 @@ const OnboardNewPassword: FC = () => {
         restart();
       },
       onError: (error) =>
-        TOO_MANY_ATTEMPTS_ERRORS.includes(error.name)
+        isTooManyAttemptsError(error)
           ? tooManyAttempts()
           : ToastService.error(
               'Não foi possível enviar um novo código. Tente novamente.',

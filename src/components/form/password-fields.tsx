@@ -15,6 +15,7 @@ export interface PasswordFieldValues {
 interface PasswordFieldsProps<T extends PasswordFieldValues> {
   control: Control<T>;
   disabled?: boolean;
+  passwordLabel?: string; // Label of the password input, e.g. "Nova Senha" next to a current password
 }
 
 const getStrengthColor = (count: number) => {
@@ -41,6 +42,7 @@ const getStrengthLabel = (count: number) => {
 const PasswordFields = <T extends PasswordFieldValues>({
   control,
   disabled = false,
+  passwordLabel = 'Senha',
 }: PasswordFieldsProps<T>) => {
   const theme = useAppTheme();
   const styles = useStyles(theme);
@@ -60,7 +62,7 @@ const PasswordFields = <T extends PasswordFieldValues>({
         name="password"
         control={passwordControl}
         rules={{ required: 'Senha não informada.' }}
-        label="Senha"
+        label={passwordLabel}
         secureTextEntry
         disabled={disabled}
         style={styles.input}

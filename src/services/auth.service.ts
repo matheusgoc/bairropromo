@@ -9,6 +9,7 @@ import {
   signIn,
   signOut,
   signUp,
+  updatePassword,
   updateUserAttributes,
 } from 'aws-amplify/auth';
 import { cognitoUserPoolsTokenProvider } from 'aws-amplify/auth/cognito';
@@ -28,6 +29,8 @@ export const TOO_MANY_FAILED_ATTEMPTS_ERROR = 'TooManyFailedAttemptsException';
 export const INVALID_PARAMETER_ERROR = 'InvalidParameterException';
 export const USER_ALREADY_AUTHENTICATED_ERROR =
   'UserAlreadyAuthenticatedException';
+// thrown by Amplify itself when it holds no tokens (e.g. the refresh token expired)
+export const USER_UNAUTHENTICATED_ERROR = 'UserUnAuthenticatedException';
 
 // too many requests or attempts: wait before trying again
 export const TOO_MANY_ATTEMPTS_ERRORS = [
@@ -35,6 +38,26 @@ export const TOO_MANY_ATTEMPTS_ERRORS = [
   LIMIT_EXCEEDED_ERROR,
   TOO_MANY_FAILED_ATTEMPTS_ERROR,
 ];
+
+/**
+ * Too many requests or attempts: wait before trying again
+ *
+ * a sign-in with too many wrong passwords is a NotAuthorizedException
+ * ("Password attempts exceeded"), not a limit error
+ */
+export const isTooManyAttemptsError = (error: Error): boolean =>
+  TOO_MANY_ATTEMPTS_ERRORS.includes(error.name) ||
+  (error.name === NOT_AUTHORIZED_ERROR &&
+    /attempts exceeded/i.test(error.message));
+
+/**
+ * The signed-in session is over, for a request that needs it (e.g. a password change):
+ * Amplify has no tokens left, or Cognito revoked the access token
+ * (e.g. a global sign-out), which is also a NotAuthorizedException
+ */
+export const isSessionEndedError = (error: Error): boolean =>
+  error.name === USER_UNAUTHENTICATED_ERROR ||
+  (error.name === NOT_AUTHORIZED_ERROR && /revoked/i.test(error.message));
 
 // errors thrown on a token refresh that ended the session: Amplify clears its tokens
 // (an expired refresh token is NotAuthorizedException, which Amplify returns as no tokens)
@@ -68,6 +91,11 @@ export interface ConfirmResetPasswordPayload {
   email: string;
   code: string;
   password: string;
+}
+
+export interface ChangePasswordPayload {
+  currentPassword: string;
+  newPassword: string;
 }
 
 export type SignInResult =
@@ -228,6 +256,20 @@ const AuthService = {
       confirmationCode: code,
       newPassword: password,
     });
+  },
+
+  /**
+   * Changes the signed-in user's password (Cognito ChangePassword)
+   *
+   * Cognito checks the current password: a wrong one throws NotAuthorizedException,
+   * and repeated wrong ones LimitExceededException
+   * the user stays signed in, here and on other devices
+   */
+  changePassword: async ({
+    currentPassword,
+    newPassword,
+  }: ChangePasswordPayload): Promise<void> => {
+    await updatePassword({ oldPassword: currentPassword, newPassword });
   },
 
   /**
