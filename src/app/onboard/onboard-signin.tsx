@@ -5,6 +5,7 @@ import { View } from 'react-native';
 import { Button, Divider, Text } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import PasswordInput from '@/components/form/password-input';
 import TextInput from '@/components/form/text-input';
 import { useAuth } from '@/hooks/use-auth';
 import {
@@ -105,11 +106,10 @@ const OnboardSignin = () => {
           textContentType="username"
           rules={{ required: 'Informe seu e-mail' }}
         />
-        <TextInput
+        <PasswordInput
           control={control}
           name="password"
           label="Senha"
-          secureTextEntry
           autoComplete="current-password"
           textContentType="password"
           rules={{ required: 'Informe sua senha' }}

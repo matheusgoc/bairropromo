@@ -9,7 +9,7 @@ import type { TextInputProps } from 'react-native-paper';
 import { HelperText, TextInput as PaperTextInput } from 'react-native-paper';
 import MaskInput, { Mask } from 'react-native-mask-input';
 
-type Props<
+export type FormTextInputProps<
   TFieldValues extends FieldValues,
   TName extends FieldPath<TFieldValues>,
 > = Omit<TextInputProps, 'value' | 'onChangeText' | 'onBlur'> & {
@@ -28,7 +28,7 @@ const TextInput = <
   rules,
   mask,
   ...props
-}: Props<TFieldValues, TName>) => (
+}: FormTextInputProps<TFieldValues, TName>) => (
   <Controller
     name={name}
     control={control}

@@ -8,7 +8,7 @@ import { Button, Text } from 'react-native-paper';
 import PasswordFields, {
   PasswordFieldValues,
 } from '@/components/form/password-fields';
-import TextInput from '@/components/form/text-input';
+import PasswordInput from '@/components/form/password-input';
 import { getPasswordStrength } from '@/helpers';
 import useAppTheme from '@/hooks/use-app-theme';
 import AlertService from '@/services/alert.service';
@@ -112,12 +112,11 @@ const ProfilePassword: FC = () => {
       >
         Para sua segurança, informe sua senha atual antes de criar a nova.
       </Text>
-      <TextInput
+      <PasswordInput
         name="currentPassword"
         control={control}
         rules={{ required: 'Informe sua senha atual.' }}
         label="Senha Atual"
-        secureTextEntry
         autoComplete="current-password"
         textContentType="password"
         disabled={isPending}

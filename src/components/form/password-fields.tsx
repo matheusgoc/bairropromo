@@ -2,7 +2,7 @@ import { Control, useWatch } from 'react-hook-form';
 import { StyleSheet, View } from 'react-native';
 import { Icon, Text } from 'react-native-paper';
 
-import TextInput from '@/components/form/text-input';
+import PasswordInput from '@/components/form/password-input';
 import { getPasswordStrength, PASSWORD_CRITERIA } from '@/helpers';
 import useAppTheme from '@/hooks/use-app-theme';
 import { DefaultTheme } from '@/types';
@@ -58,16 +58,15 @@ const PasswordFields = <T extends PasswordFieldValues>({
 
   return (
     <>
-      <TextInput
+      <PasswordInput
         name="password"
         control={passwordControl}
         rules={{ required: 'Senha não informada.' }}
         label={passwordLabel}
-        secureTextEntry
         disabled={disabled}
         style={styles.input}
       />
-      <TextInput
+      <PasswordInput
         name="confirmPassword"
         control={passwordControl}
         rules={{
@@ -77,7 +76,6 @@ const PasswordFields = <T extends PasswordFieldValues>({
             'As senha e confirmação não coincidem.',
         }}
         label="Confirmar Senha"
-        secureTextEntry
         disabled={disabled}
         style={styles.input}
       />
