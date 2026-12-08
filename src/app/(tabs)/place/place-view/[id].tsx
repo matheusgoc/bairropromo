@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { FC, Fragment, memo, useCallback, useState } from 'react';
@@ -9,20 +9,28 @@ import PlaceErrorState from '@/components/ui/place-error-state';
 import SkeletonCircle from '@/components/ui/skeleton/skeleton-circle';
 import SkeletonText from '@/components/ui/skeleton/skeleton-text';
 import SubscriptionDialog from '@/components/ui/subscription-dialog';
+import { withOfferApplied } from '@/helpers';
 import { useAuth } from '@/hooks/use-auth';
+import { customerOffersQuery } from '@/hooks/use-customer-offers';
 import { useSubscription } from '@/hooks/use-subscription';
 import OfferModel from '@/models/offer.model';
 import PlaceLocationModel from '@/models/place-location.model';
 import PlaceModel from '@/models/place.model';
-import { HttpError, retryUnlessClientError } from '@/services/http.service';
-import OfferService from '@/services/offer.service';
+import CustomerOfferService from '@/services/customer-offer.service';
+import { isHttpStatus, retryUnlessClientError } from '@/services/http.service';
 import PlaceService from '@/services/place.service';
+import { SessionExpiredError } from '@/services/session.service';
 import ToastService from '@/services/toast.service';
+
+interface ApplyRequest {
+  offerId: string;
+  apply: boolean;
+}
 
 const PlaceView: FC = () => {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const queryClient = useQueryClient();
 
-  const [signedPromos, setSignedPromos] = useState<string[]>([]);
   const [authDialog, setAuthDialog] = useState(false);
   const [subscriptionDialog, setSubscriptionDialog] = useState(false);
 
@@ -41,34 +49,89 @@ const PlaceView: FC = () => {
     retry: retryUnlessClientError,
   });
 
-  const apply = useCallback(
-    async (offerId: string) => {
+  // the place's `applied` flags and the customer's offers list both changed
+  const reloadApplied = useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: ['place', id] });
+    queryClient.invalidateQueries({ queryKey: customerOffersQuery.queryKey });
+  }, [queryClient, id]);
+
+  // settles the switch right away, before the reload confirms it
+  const setApplied = useCallback(
+    (offerId: string, applied: boolean) => {
+      queryClient.setQueryData<PlaceModel>(
+        ['place', id],
+        (current) => current && withOfferApplied(current, offerId, applied),
+      );
+      reloadApplied();
+    },
+    [queryClient, id, reloadApplied],
+  );
+
+  const {
+    mutate: requestApply,
+    isPending: isApplying,
+    variables: applyRequest,
+  } = useMutation({
+    mutationFn: ({ offerId, apply }: ApplyRequest) =>
+      apply
+        ? CustomerOfferService.apply(id, offerId)
+        : CustomerOfferService.unapply(id, offerId),
+    onSuccess: (_, { offerId, apply }) => setApplied(offerId, apply),
+    onError: (e, { offerId, apply }) => {
+      // the app-wide session expired flow takes over
+      if (e instanceof SessionExpiredError) return;
+
+      if (isHttpStatus(e, 402)) {
+        setStatus('pending');
+        setSubscriptionDialog(true);
+      } else if (apply && isHttpStatus(e, 409)) {
+        // applied already, e.g. on another device
+        setApplied(offerId, true);
+      } else if (!apply && isHttpStatus(e, 404)) {
+        // no open application anymore, e.g. its code was just validated
+        setApplied(offerId, false);
+      } else if (!apply && isHttpStatus(e, 409)) {
+        ToastService.warn(
+          'Promoção utilizada',
+          'O código dessa promoção acabou de ser validado.',
+        );
+        reloadApplied();
+      } else if (isHttpStatus(e, 400) && e.code === 'OFFER_NOT_AVAILABLE') {
+        ToastService.warn(
+          'Promoção indisponível',
+          'Essa promoção não está mais disponível.',
+        );
+        reloadApplied();
+      } else {
+        ToastService.error(
+          apply
+            ? 'Erro ao participar da promoção!'
+            : 'Erro ao sair da promoção!',
+        );
+        console.error(e);
+      }
+    },
+  });
+
+  const toggleApplied = useCallback(
+    (offer: OfferModel) => {
       if (!isSignedIn) {
         setAuthDialog(true);
         return;
       }
-      if (!isSubscribed) {
+      const apply = !offer.applied;
+      // withdrawing needs no subscription, so a customer can always leave
+      if (apply && !isSubscribed) {
         setSubscriptionDialog(true);
         return;
       }
-      const index = signedPromos.findIndex((v) => v === offerId);
-      try {
-        if (index >= 0) {
-          await OfferService.unassign(offerId);
-          setSignedPromos((prev) => prev.toSpliced(index, 1));
-        } else {
-          await OfferService.assign(offerId);
-          setSignedPromos((prev) => [...prev, offerId]);
-        }
-      } catch (err) {
-        if (err instanceof HttpError && err.status === 402) {
-          setStatus('pending');
-          setSubscriptionDialog(true);
-        }
-      }
+      requestApply({ offerId: offer.id, apply });
     },
-    [isSignedIn, isSubscribed, signedPromos, setStatus],
+    [isSignedIn, isSubscribed, requestApply],
   );
+
+  // one request at a time: every switch waits, the one changing shows where it's going
+  const pending = isApplying ? applyRequest : undefined;
 
   const handleRefresh = useCallback(async () => {
     const { isError } = await refetch();
@@ -123,11 +186,7 @@ const PlaceView: FC = () => {
         <List.Subheader>Promoções</List.Subheader>
         {place.offers?.map((offer, i, offers) => (
           <View key={offer.id} style={{ marginLeft: 20, marginRight: 5 }}>
-            <Offer
-              offer={offer}
-              isSigned={!!signedPromos.find((sp) => sp === offer.id)}
-              onApply={() => apply(offer.id)}
-            />
+            <Offer offer={offer} pending={pending} onToggle={toggleApplied} />
             {i < offers.length - 1 && <Divider />}
           </View>
         ))}
@@ -138,8 +197,8 @@ const PlaceView: FC = () => {
             key={location.id}
             location={location}
             place={place}
-            signedPromos={signedPromos}
-            onApply={apply}
+            pending={pending}
+            onToggle={toggleApplied}
           />
         ))}
       </List.Section>
@@ -174,28 +233,39 @@ const useStyles = () =>
     promoItem: {},
   });
 
-const Offer: FC<{
+interface OfferProps {
   offer: OfferModel;
-  isSigned: boolean;
-  onApply: (id: string) => void;
-}> = memo(({ offer, isSigned, onApply }) => (
-  <List.Item
-    title={offer.title}
-    titleNumberOfLines={3}
-    left={() => (
-      <Switch value={isSigned} onValueChange={() => onApply(offer.id)} />
-    )}
-  />
-));
+  /** The apply/unapply request running, if any. */
+  pending?: ApplyRequest;
+  onToggle: (offer: OfferModel) => void;
+}
+
+const Offer: FC<OfferProps> = memo(({ offer, pending, onToggle }) => {
+  const applied =
+    pending?.offerId === offer.id ? pending.apply : !!offer.applied;
+  return (
+    <List.Item
+      title={offer.title}
+      titleNumberOfLines={3}
+      left={() => (
+        <Switch
+          value={applied}
+          disabled={!!pending}
+          onValueChange={() => onToggle(offer)}
+        />
+      )}
+    />
+  );
+});
 
 Offer.displayName = 'Offer';
 
-const Location: FC<{
-  location: PlaceLocationModel;
-  place: PlaceModel;
-  signedPromos: string[];
-  onApply: (id: string) => Promise<void>;
-}> = memo(({ location, place, signedPromos, onApply }) => (
+const Location: FC<
+  {
+    location: PlaceLocationModel;
+    place: PlaceModel;
+  } & Omit<OfferProps, 'offer'>
+> = memo(({ location, place, pending, onToggle }) => (
   <Card style={{ margin: 10 }} mode="contained">
     <Card.Title
       title={location.name}
@@ -205,11 +275,7 @@ const Location: FC<{
     <Card.Content>
       {location.offers?.map((offer, i, offers) => (
         <Fragment key={offer.id}>
-          <Offer
-            offer={offer}
-            isSigned={!!signedPromos.find((sp) => sp === offer.id)}
-            onApply={() => onApply(offer.id)}
-          />
+          <Offer offer={offer} pending={pending} onToggle={onToggle} />
           {i < offers.length - 1 && <Divider />}
         </Fragment>
       ))}

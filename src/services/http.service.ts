@@ -21,6 +21,13 @@ export class HttpError extends Error {
   }
 }
 
+/** Whether `error` is an API answer with one of the given HTTP statuses. */
+export const isHttpStatus = (
+  error: unknown,
+  ...statuses: number[]
+): error is HttpError =>
+  error instanceof HttpError && statuses.includes(error.status);
+
 /**
  * React Query `retry` option: retries network/5xx failures up to 3 times,
  * but never 4xx (404, 403...) or an expired session, since those won't change on retry.

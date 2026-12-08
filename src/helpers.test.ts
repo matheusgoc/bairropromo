@@ -1,5 +1,8 @@
 import { describe, expect, it } from '@jest/globals';
 
+import OfferModel from '@/models/offer.model';
+import PlaceLocationModel from '@/models/place-location.model';
+import PlaceModel, { PlaceStatus } from '@/models/place.model';
 import { END_OF_DAY, START_OF_DAY } from './constants';
 import {
   formatCountdown,
@@ -7,6 +10,7 @@ import {
   timeOf,
   toIsoDate,
   toIsoDateTime,
+  withOfferApplied,
   withTime,
 } from './helpers';
 
@@ -135,5 +139,68 @@ describe('getPasswordStrength', () => {
     expect(metCount).toBe(5);
     expect(canSubmit).toBe(true);
     expect(criteria.every((c) => c.met)).toBe(true);
+  });
+});
+
+describe('withOfferApplied', () => {
+  const offer = (id: string, applied?: boolean): OfferModel => ({
+    id,
+    title: `Offer ${id}`,
+    status: 'active',
+    applied,
+  });
+  const location = (id: string, offers: OfferModel[]) =>
+    ({ id, name: `Location ${id}`, offers }) as PlaceLocationModel;
+  const place = (data: Partial<PlaceModel>): PlaceModel => ({
+    id: 'p1',
+    name: 'Padaria',
+    category: { id: 'c1' } as PlaceModel['category'],
+    photo: 'photo.jpg',
+    status: PlaceStatus.ACTIVE,
+    reason: '',
+    published: true,
+    ...data,
+  });
+
+  it('marks a place offer and keeps the other offers', () => {
+    const other = offer('o2', false);
+    const lOffer = offer('o3');
+    const result = withOfferApplied(
+      place({
+        offers: [offer('o1', false), other],
+        locations: [location('l1', [lOffer])],
+      }),
+      'o1',
+      true,
+    );
+
+    expect(result.offers).toEqual([offer('o1', true), other]);
+    expect(result.offers?.[1]).toBe(other);
+    expect(result.locations?.[0].offers?.[0]).toBe(lOffer);
+  });
+
+  it('marks a location offer', () => {
+    const result = withOfferApplied(
+      place({
+        offers: [offer('o1')],
+        locations: [
+          location('l1', [offer('o2', true)]),
+          location('l2', [offer('o3')]),
+        ],
+      }),
+      'o2',
+      false,
+    );
+
+    expect(result.locations?.[0].offers).toEqual([offer('o2', false)]);
+    expect(result.locations?.[1].offers).toEqual([offer('o3')]);
+    expect(result.offers).toEqual([offer('o1')]);
+  });
+
+  it('keeps a place without offers or locations as it is', () => {
+    const result = withOfferApplied(place({}), 'o1', true);
+
+    expect(result.offers).toBeUndefined();
+    expect(result.locations).toBeUndefined();
   });
 });

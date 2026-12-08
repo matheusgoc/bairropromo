@@ -1,6 +1,8 @@
 import dayjs from 'dayjs';
 import customParseFormat from 'dayjs/plugin/customParseFormat';
 
+import type OfferModel from '@/models/offer.model';
+import type PlaceModel from '@/models/place.model';
 import type { TimeOfDay } from '@/types';
 
 dayjs.extend(customParseFormat);
@@ -61,6 +63,30 @@ export function formatCountdown(totalSeconds: number): string {
   const seconds = Math.max(0, Math.ceil(totalSeconds));
   const minutes = Math.floor(seconds / 60);
   return `${minutes}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+/**
+ * The place with the offer's `applied` flag set, whether it's a place offer or
+ * a location offer. Other offers keep their objects.
+ */
+export function withOfferApplied(
+  place: PlaceModel,
+  offerId: string,
+  applied: boolean,
+): PlaceModel {
+  const mark = (offers?: OfferModel[]) =>
+    offers?.map((offer) =>
+      offer.id === offerId ? { ...offer, applied } : offer,
+    );
+
+  return {
+    ...place,
+    offers: mark(place.offers),
+    locations: place.locations?.map((location) => ({
+      ...location,
+      offers: mark(location.offers),
+    })),
+  };
 }
 
 // required criteria mirror the Cognito pool's password policy.

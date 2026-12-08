@@ -18,13 +18,10 @@ import Dialog from '@/components/ui/dialog';
 import EmptyState from '@/components/ui/empty-state';
 import useAppTheme from '@/hooks/use-app-theme';
 import PlaceOwnerModel from '@/models/place-owner.model';
-import { HttpError, retryUnlessClientError } from '@/services/http.service';
+import { isHttpStatus, retryUnlessClientError } from '@/services/http.service';
 import PlaceService from '@/services/place.service';
 import ToastService from '@/services/toast.service';
 import { DefaultTheme } from '@/types';
-
-const isHttpStatus = (e: Error, ...statuses: number[]) =>
-  e instanceof HttpError && statuses.includes(e.status);
 
 // ─── Owner List Item ─────────────────────────────────────────────────────────
 

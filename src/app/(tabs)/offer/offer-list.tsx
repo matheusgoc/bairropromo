@@ -1,4 +1,3 @@
-import { useInfiniteQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
@@ -6,6 +5,7 @@ import { FC, memo, useCallback, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import {
   Avatar,
+  Button,
   Divider,
   Icon,
   List as RNPList,
@@ -21,12 +21,13 @@ import SkeletonCircle from '@/components/ui/skeleton/skeleton-circle';
 import SkeletonText from '@/components/ui/skeleton/skeleton-text';
 import SubscriptionDialog from '@/components/ui/subscription-dialog';
 import { extractInitials } from '@/helpers';
+import { useAuth } from '@/hooks/use-auth';
+import { useCustomerOffers } from '@/hooks/use-customer-offers';
 import { useSubscription } from '@/hooks/use-subscription';
-import OfferModel from '@/models/offer.model';
-import OfferService from '@/services/offer.service';
+import CustomerOfferModel from '@/models/customer-offer.model';
 
 interface OfferProps {
-  offer: Partial<OfferModel>;
+  offer: CustomerOfferModel;
 }
 
 const Offer: FC<OfferProps> = memo(({ offer }) => {
@@ -39,9 +40,10 @@ const Offer: FC<OfferProps> = memo(({ offer }) => {
       setSubscriptionDialog(true);
       return;
     }
+    // the application's id, not the offer's
     router.navigate({
       pathname: '/offer/offer-code/[id]',
-      params: { id: offer.id ?? 0, title: offer.title ?? '' },
+      params: { id: offer.id },
     });
   };
 
@@ -90,7 +92,7 @@ const Offer: FC<OfferProps> = memo(({ offer }) => {
       />
       {offer.end && (
         <Text variant="labelSmall" style={styles.expiration}>
-          Válido até {dayjs(offer.end).format('DD/MM/YYYY [às] hh:mm')}.
+          Válido até {dayjs(offer.end).format('DD/MM/YYYY [às] HH:mm')}.
         </Text>
       )}
       {offer.status && offer.status !== 'active' ? (
@@ -108,7 +110,7 @@ const Offer: FC<OfferProps> = memo(({ offer }) => {
 
 Offer.displayName = 'Offer';
 
-const usePlaceStyles = (status: OfferModel['status']) => {
+const usePlaceStyles = (status: CustomerOfferModel['status']) => {
   const theme = useTheme();
   return StyleSheet.create({
     logo: {
@@ -143,21 +145,18 @@ const usePlaceStyles = (status: OfferModel['status']) => {
 };
 
 const OfferList: FC = () => {
+  const { isSignedIn } = useAuth();
+  const { isSubscribed } = useSubscription();
   const {
     data,
     isPending,
+    isError,
     isRefetching,
     isFetchingNextPage,
     fetchNextPage,
     hasNextPage,
     refetch,
-  } = useInfiniteQuery({
-    queryKey: ['offers'],
-    queryFn: ({ pageParam: cursor }) => OfferService.listAssigned(cursor),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (lastPage) =>
-      lastPage.meta.hasNextPage ? lastPage.meta.nextCursor : undefined,
-  });
+  } = useCustomerOffers();
 
   const offers = data?.pages.flatMap((page) => page.data) ?? [];
 
@@ -170,23 +169,83 @@ const OfferList: FC = () => {
     await refetch();
   }, [refetch]);
 
+  // the query is off while signed out, and an off query stays pending: check first
+  if (!isSignedIn) {
+    return (
+      <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1 }}>
+        <EmptyState
+          icon="account-lock-outline"
+          title="Faça parte do Bairro!"
+          subtitle="Suas promoções aparecem aqui!"
+        >
+          <Button
+            mode="contained"
+            icon="login"
+            onPress={() => router.push('/onboard/onboard-call')}
+          >
+            Entrar
+          </Button>
+        </EmptyState>
+      </SafeAreaView>
+    );
+  }
+
+  // flex: 1, or the empty state's ScrollView collapses to no height
   return (
-    <SafeAreaView edges={['top', 'left', 'right']}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1 }}>
       <List
         data={offers}
         hasNextPage={!!hasNextPage}
-        keyExtractor={(offer) => offer.id}
-        renderItem={({ item }: { item: OfferModel }) => <Offer offer={item} />}
+        keyExtractor={(offer: CustomerOfferModel) => offer.id}
+        renderItem={({ item }: { item: CustomerOfferModel }) => (
+          <Offer offer={item} />
+        )}
         onEndReached={handleInfiniteScroll}
         onRefresh={handleRefresh}
         isLoading={isPending || isRefetching}
         loading={<LoadingSkeleton />}
         isEmpty={offers.length === 0}
-        empty={<EmptyState title="Nenhum oferta assinada!" />}
+        empty={
+          isError ? (
+            <EmptyState
+              icon="cloud-alert-outline"
+              title="Erro ao carregar as promoções!"
+              subtitle="Puxe para baixo para tentar novamente."
+            />
+          ) : (
+            <NoOffersEmptyState needsSubscription={!isSubscribed} />
+          )
+        }
       />
     </SafeAreaView>
   );
 };
+
+interface NoOffersEmptyStateProps {
+  /** Not a member yet: explain that offers need a subscription. */
+  needsSubscription: boolean;
+}
+
+const NoOffersEmptyState: FC<NoOffersEmptyStateProps> = ({
+  needsSubscription,
+}) =>
+  needsSubscription ? (
+    <EmptyState
+      icon="star-circle-outline"
+      title="Nenhuma promoção ainda!"
+      subtitle="Assine e seja membro do bairro para aproveitar as promoções exclusivas!"
+    >
+      <Button
+        mode="contained"
+        icon="star"
+        onPress={() => router.push('/onboard/onboard-apply')}
+      >
+        Quero ser membro do bairro!
+      </Button>
+    </EmptyState>
+  ) : (
+    <EmptyState title="Nenhuma promoção por aqui!" />
+  );
 
 const LoadingSkeleton: FC = memo(() => {
   const theme = useTheme();

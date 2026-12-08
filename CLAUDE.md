@@ -88,6 +88,13 @@ Import navigation APIs (`ThemeProvider`, `DefaultTheme`, `DarkTheme`, etc.) from
 
 Main tabs: **Offer**, **Place**, **Profile**. The Profile tab contains nested business-owner routes under `profile/place/[id]/` for managing a place's info, locations, and offers.
 
+Customer offers (the API calls one an _application_, with its own `id`):
+
+- The place view's switches apply and unapply (`CustomerOfferService`). Their state is each offer's `applied`, which `GET /places/{id}` sends only with a token, so `AppBootstrap` invalidates `['place']` whenever the user signs in or out. Withdrawing needs no subscription.
+- The Offer tab lists the applications (`useCustomerOffers`). Signed out, it shows a sign-in empty state and makes no request.
+- The code sheet (`offer/offer-code/[id]`, by application id) never caches a code (`staleTime`/`gcTime` 0). It counts down to the code's `expiresAt` with `useCountdownTo` (capped at 60 s) and requests a new code when it runs out, without closing. When the API returns the same code (device clock ahead of the server's), it asks again after 1 s. A `409` means the owner validated the code, so the sheet closes. On `SessionExpiredError` it doesn't navigate, since `router.back()` would close the sign-in sheet instead.
+- Applying and showing a code need `subscriptionStatus: success` (`402` otherwise). Owner-side code validation is BP-120.
+
 `profile/profile-password` changes the signed-in user's password with `AuthService.changePassword` (Amplify `updatePassword`). Cognito checks the current password, so an unlocked phone isn't enough to change it. A wrong current password is `NotAuthorizedException`. When the session is over (`isSessionEndedError`), the screen runs `SessionService.expire()`. The user stays signed in after the change, here and on other devices.
 
 ### Onboarding Flow (`src/app/onboard/`)
@@ -124,6 +131,8 @@ Thin business-logic layer consumed by React Query hooks:
 
 - `place.service.ts`, `offer.service.ts`, `location.service.ts` — CRUD for business entities. `PlaceService.approve` / `deny` are the admin review (`PlaceReviewDialog` on the profile place view, `role === 'admin'` only). `approve` first promotes the draft photo/logo (`PATCH /places/{id}/images/{type}/approve`), then reviews the place as `active`. `deny` reviews it as `pending` with a reason, or as `blocked`. The review endpoint never changes `published`, so blocking a published place unpublishes it first
 - `category.service.ts` — place categories from the API (`GET /categories`)
+- `customer-offer.service.ts` — the signed-in customer's offer applications: `list` (`GET /profile/offers`), `getCode` (`GET /profile/offers/{id}`, by application id), `apply` / `unapply` (`PATCH /places/{id}/offers/{offerId}/apply|unapply`, by place and offer id)
+- `http.service.ts` — `HttpService` (sends the ID token from `session.service`), `HttpError` (`status`, and the `code` of a 400), `isHttpStatus(error, ...statuses)`, and `retryUnlessClientError` for React Query's `retry`
 - `auth.service.ts` — Cognito via Amplify Auth (sign-up, confirmation, auto sign-in, sign-in, password reset, password change, session, token refresh, ID-token identity, name update, sign-out). The only module that imports `aws-amplify`. `refreshSession` forces `fetchAuthSession({ forceRefresh: true })` and returns `null` when the session is over: an expired refresh token comes back from Amplify as no tokens, and a revoked token or a deleted user as one of `SESSION_ENDED_ERRORS`. It throws on other errors (offline, throttled), when the session is still good
 - `session.service.ts` — the ID token for each API request. `getIdToken` returns the stored token, or first renews it when `expiresAt` is within `SESSION_REFRESH_MARGIN_MS` (60 s). Concurrent requests share one refresh. When the refresh token is rejected it signs out (`expireSession`) and throws `SessionExpiredError`. `http.service` calls it before every request and, on a 401 sent with a token, calls `refresh(token)` and retries once
 - `profile.service.ts` — user profile. `get` calls `GET /profile` (404 means the sign-up never reached `POST /profile`, since profiles are never deleted). `signup` calls `POST /profile`. `update` calls `PUT /profile` (never sends the email), then `AuthService.updateName`; it throws when either fails, and saving again repeats both. `convert` calls `PATCH /profile/convert` (no body) to make a customer an owner: the profile view's `Gerenciar Locais` button asks a `customer` to confirm, then runs it before opening the place list, and goes straight there for any other role. `create` builds that request from the stored sign-up form, or from the ID token's name and email when the form is missing or belongs to another email; on a 409 it loads the existing profile instead, and it clears `signup.store` once done. `completePendingSignup` calls `create` only when the store holds the signed-in user's sign-up (a local check). `loadAfterSignIn` finishes a pending sign-up, otherwise loads the profile, and still creates it on a 404 (stored data lost, e.g. after a reinstall)
@@ -131,7 +140,7 @@ Thin business-logic layer consumed by React Query hooks:
 
 ### Data Models (`src/models/`)
 
-TypeScript interfaces for all domain objects: `profile`, `place`, `offer`, `place-location`, `place-owner`, `category`, `list` (generic paginated response).
+TypeScript interfaces for all domain objects: `profile`, `place`, `offer`, `customer-offer` (an application and its code), `place-location`, `place-owner`, `category`, `list` (generic paginated response).
 
 ### Custom Hooks (`src/hooks/`)
 
@@ -140,7 +149,8 @@ TypeScript interfaces for all domain objects: `profile`, `place`, `offer`, `plac
 - `use-app-theme` — project-scoped wrapper around `useTheme()`
 - `use-place-image-upload` — image picker + upload for place photos
 - `use-snackbar` — imperative snackbar API
-- `use-countdown` — seconds countdown with `restart()` (e.g. resend-code timers)
+- `use-countdown` — `useCountdown(seconds)`, a seconds countdown with `restart()` (e.g. resend-code timers), and `useCountdownTo(endsAt)`, the seconds left until a timestamp (`null` until counted for that `endsAt`, so a new end never reads as done). Both count against the clock, so time in the background counts
+- `use-customer-offers` — `customerOffersQuery` (`['customer-offers']` → `GET /profile/offers`, infinite) and `useCustomerOffers()`, enabled only while signed in. The owner's offer lists use `['offers', placeId]`. `AppBootstrap` removes it on sign-out
 - `use-sign-in` — what follows a Cognito sign-in, shared by `onboard-signin` and `onboard-new-password`: `useLoadProfileAfterSignIn(leave)` (loads or creates the profile, then opens `onboard-apply` or the tabs), `useConfirmEmail()` (resends the sign-up code for an unconfirmed email, then opens the code screen), and `leaveTo(navigate, count)` (closes `count` screens, then navigates)
 - `use-profile` — `profileQuery` (`['profile']` → `GET /profile`) and `useProfile()`, used by every profile read. The root layout's `AppBootstrap` uses it to sync the subscription status, and removes it on sign-out. Also `useCompletePendingSignup()` (see Onboarding Flow)
 

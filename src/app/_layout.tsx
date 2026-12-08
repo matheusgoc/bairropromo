@@ -19,6 +19,7 @@ import { adaptNavigationTheme, PaperProvider } from 'react-native-paper';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { useAuth, useSessionExpiredRedirect } from '@/hooks/use-auth';
+import { customerOffersQuery } from '@/hooks/use-customer-offers';
 import { profileQuery, useProfile } from '@/hooks/use-profile';
 import { useSubscription } from '@/hooks/use-subscription';
 import { DARK_THEME, LIGHT_THEME } from '@/theme';
@@ -49,12 +50,18 @@ const AppBootstrap: FC<{ children: ReactNode }> = ({ children }) => {
     if (profile?.subscriptionStatus) setStatus(profile.subscriptionStatus);
   }, [profile?.subscriptionStatus, setStatus]);
 
-  // signed out, drop the profile so the next account never sees it
+  // signed out, drop the profile and the offers applied for, so the next account never sees them
   useEffect(() => {
     if (isSignedIn) return;
     reset();
     queryClient.removeQueries({ queryKey: profileQuery.queryKey });
+    queryClient.removeQueries({ queryKey: customerOffersQuery.queryKey });
   }, [isSignedIn, reset, queryClient]);
+
+  // a place's offers carry `applied` for the signed-in user only, so reload them for the new one
+  useEffect(() => {
+    queryClient.invalidateQueries({ queryKey: ['place'] });
+  }, [isSignedIn, queryClient]);
 
   return <>{children}</>;
 };
