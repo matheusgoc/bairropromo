@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 import ProfileModel from '@/models/profile.model';
+import ProfileSummaryModel from '@/models/profile-summary.model';
 import AuthService from '@/services/auth.service';
 import HttpService, { HttpError } from '@/services/http.service';
 import ProfileService, {
@@ -188,6 +189,33 @@ describe('ProfileService.convert', () => {
 
     await expect(ProfileService.convert()).rejects.toMatchObject({
       status: 500,
+    });
+  });
+});
+
+describe('ProfileService.summary', () => {
+  const get = jest.mocked(HttpService.get);
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('requests GET /profile/summary and returns the counts', async () => {
+    const summary: ProfileSummaryModel = {
+      places: { total: 3, active: 2, inactive: 1, reviewing: 2 },
+      offers: { total: 100, active: 10, inactive: 90 },
+    };
+    get.mockResolvedValueOnce(summary);
+
+    await expect(ProfileService.summary()).resolves.toBe(summary);
+    expect(get).toHaveBeenCalledWith('/profile/summary');
+  });
+
+  it('throws when the role has no summary (403)', async () => {
+    get.mockRejectedValueOnce(new HttpError(403, 'HTTP 403'));
+
+    await expect(ProfileService.summary()).rejects.toMatchObject({
+      status: 403,
     });
   });
 });

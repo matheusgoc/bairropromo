@@ -14,6 +14,7 @@ import TextInput from '@/components/form/text-input';
 import Dialog from '@/components/ui/dialog';
 import { BRAZIL_STATES } from '@/constants';
 import useAppTheme from '@/hooks/use-app-theme';
+import { profileSummaryQuery } from '@/hooks/use-profile';
 import { retryUnlessClientError } from '@/services/http.service';
 import LocationService, { LocationPayload } from '@/services/location.service';
 import ToastService from '@/services/toast.service';
@@ -160,6 +161,8 @@ const LocationForm: FC = () => {
     queryClient.invalidateQueries({ queryKey: ['place', id] });
     // Prefix match: covers the public ['places'] and profile ['places', filter] lists.
     queryClient.invalidateQueries({ queryKey: ['places'] });
+    // the place goes to review, and a removed location's offers stop counting as active
+    queryClient.invalidateQueries({ queryKey: profileSummaryQuery.queryKey });
   }, [id, queryClient]);
 
   const { control, handleSubmit, reset } = useForm<LocationFormValues>({

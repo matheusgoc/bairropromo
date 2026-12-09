@@ -15,6 +15,7 @@ import TextInput from '@/components/form/text-input';
 import Dialog from '@/components/ui/dialog';
 import OptionCard from '@/components/ui/option-card';
 import useAppTheme from '@/hooks/use-app-theme';
+import { profileSummaryQuery } from '@/hooks/use-profile';
 import PlaceModel from '@/models/place.model';
 import { HttpError } from '@/services/http.service';
 import PlaceService from '@/services/place.service';
@@ -96,6 +97,7 @@ const PlaceReviewDialog: FC<Props> = ({ place, visible, onDismiss }) => {
     // On failure too: some of the review's requests may have succeeded.
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['places'] });
+      queryClient.invalidateQueries({ queryKey: profileSummaryQuery.queryKey });
       return queryClient.invalidateQueries({ queryKey: ['place', place.id] });
     },
   });

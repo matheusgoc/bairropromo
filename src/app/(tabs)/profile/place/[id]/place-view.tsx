@@ -26,7 +26,7 @@ import SkeletonCircle from '@/components/ui/skeleton/skeleton-circle';
 import SkeletonText from '@/components/ui/skeleton/skeleton-text';
 import useAppTheme from '@/hooks/use-app-theme';
 import usePlaceImageUpload from '@/hooks/use-place-image-upload';
-import { useProfile } from '@/hooks/use-profile';
+import { profileSummaryQuery, useProfile } from '@/hooks/use-profile';
 import OfferModel from '@/models/offer.model';
 import PlaceLocationModel from '@/models/place-location.model';
 import PlaceModel, { PlaceStatus } from '@/models/place.model';
@@ -118,6 +118,7 @@ const PlaceView: FC = () => {
         Burnt.toast({ title: 'Local publicado!' });
       }
       queryClient.invalidateQueries({ queryKey: ['places'] });
+      queryClient.invalidateQueries({ queryKey: profileSummaryQuery.queryKey });
       await queryClient.invalidateQueries({ queryKey: ['place', id] });
       setIsToggling(false);
     } catch (e) {

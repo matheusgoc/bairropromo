@@ -1,12 +1,13 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { router, useFocusEffect } from 'expo-router';
-import { FC, memo, useCallback, useEffect, useState } from 'react';
+import { FC, memo, ReactNode, useCallback, useEffect, useState } from 'react';
 import { Alert, RefreshControl, ScrollView, View } from 'react-native';
 import {
   Avatar,
   Button,
   Card,
   Divider,
+  Icon,
   Text,
   useTheme,
 } from 'react-native-paper';
@@ -16,9 +17,15 @@ import Dialog from '@/components/ui/dialog';
 import SkeletonCircle from '@/components/ui/skeleton/skeleton-circle';
 import SkeletonText from '@/components/ui/skeleton/skeleton-text';
 import { extractInitials } from '@/helpers';
+import useAppTheme from '@/hooks/use-app-theme';
 import { useAuth } from '@/hooks/use-auth';
-import { profileQuery, useProfile } from '@/hooks/use-profile';
+import {
+  profileQuery,
+  useProfile,
+  useProfileSummary,
+} from '@/hooks/use-profile';
 import { useSubscription } from '@/hooks/use-subscription';
+import ProfileSummaryModel from '@/models/profile-summary.model';
 import ProfileService from '@/services/profile.service';
 import ToastService from '@/services/toast.service';
 import { useAuthStore } from '@/stores/auth.store';
@@ -94,19 +101,20 @@ interface PlaceCardProps {
   loading?: boolean;
 }
 
-const MyPlacesCard: FC<PlaceCardProps> = ({ onPress }) => (
+interface MyPlacesCardProps {
+  onPress: () => void;
+  summary?: ProfileSummaryModel;
+  loading?: boolean;
+}
+
+// the counts are left out when the summary couldn't be loaded
+const MyPlacesCard: FC<MyPlacesCardProps> = ({ onPress, summary, loading }) => (
   <Card mode="contained" style={{ marginTop: 20 }}>
     <Card.Title title="Meus Locais" titleStyle={{ fontWeight: 'bold' }} />
     <Card.Content>
       <Text variant="bodyMedium">Você possui um perfil empreendedor.</Text>
-      <Divider style={{ marginVertical: 10 }} />
-      <Text variant="bodyMedium" style={{ fontWeight: 'bold' }}>
-        Locais: 2 ativos de 3.
-      </Text>
-      <Text variant="bodyMedium" style={{ fontWeight: 'bold' }}>
-        Promoções: 10 ativas de 100.
-      </Text>
-      <Divider style={{ marginVertical: 10 }} />
+      {loading && <SummarySkeleton />}
+      {!loading && summary && <SummaryCounts summary={summary} />}
     </Card.Content>
     <Card.Actions style={{ justifyContent: 'center', marginVertical: 10 }}>
       <Button mode="contained" onPress={onPress}>
@@ -114,6 +122,120 @@ const MyPlacesCard: FC<PlaceCardProps> = ({ onPress }) => (
       </Button>
     </Card.Actions>
   </Card>
+);
+
+interface SummaryRowProps {
+  label: string;
+  active: number;
+  total: number;
+  activeLabel: string;
+  children?: ReactNode; // shown after the count, e.g. a badge
+}
+
+// the label, highlighted, above the active count in large type
+const SummaryRow: FC<SummaryRowProps> = ({
+  label,
+  active,
+  total,
+  activeLabel,
+  children,
+}) => {
+  const { colors } = useTheme();
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: 12,
+      }}
+    >
+      <View>
+        <Text
+          variant="titleMedium"
+          style={{ color: colors.primary, fontWeight: 'bold' }}
+        >
+          {label}
+        </Text>
+        <Text variant="bodyLarge">
+          <Text variant="titleLarge" style={{ fontWeight: 'bold' }}>
+            {active}
+          </Text>{' '}
+          {activeLabel} de {total}
+        </Text>
+      </View>
+      {children}
+    </View>
+  );
+};
+
+const SummaryCounts: FC<{ summary: ProfileSummaryModel }> = ({
+  summary: { places, offers },
+}) => {
+  const { colors } = useAppTheme();
+  return (
+    <View style={{ marginBottom: 10 }}>
+      <View
+        style={{
+          display: 'flex',
+          flexDirection: 'row',
+          gap: 100,
+          marginTop: 30,
+        }}
+      >
+        <SummaryRow
+          label="Locais"
+          active={places.active}
+          total={places.total}
+          activeLabel={places.active === 1 ? 'ativo' : 'ativos'}
+        />
+        <SummaryRow
+          label="Promoções"
+          active={offers.active}
+          total={offers.total}
+          activeLabel={offers.active === 1 ? 'ativa' : 'ativas'}
+        />
+      </View>
+      {places.reviewing > 0 && (
+        // in the warning color: places waiting on the admin's review
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            alignSelf: 'flex-start',
+            gap: 4,
+            marginTop: 6,
+            paddingVertical: 4,
+          }}
+        >
+          <Icon source="clock-outline" size={14} color={colors.warning} />
+          <Text
+            variant="labelLarge"
+            style={{ color: colors.warning, fontWeight: '600' }}
+          >
+            Em revisão: {places.reviewing}
+          </Text>
+        </View>
+      )}
+    </View>
+  );
+};
+
+const SummarySkeletonRow: FC = () => (
+  <View style={{ flexDirection: 'row', gap: 12 }}>
+    <SkeletonText width="30%" height={20} />
+    <SkeletonText width="35%" height={20} />
+  </View>
+);
+
+const SummarySkeleton: FC = () => (
+  <View style={{ display: 'flex', gap: 12, marginTop: 10 }}>
+    <Divider style={{ marginVertical: 12 }} />
+    <SummarySkeletonRow />
+    <Divider style={{ marginVertical: 12 }} />
+    <SummarySkeletonRow />
+    <Divider style={{ marginVertical: 12 }} />
+  </View>
 );
 
 const MyPlacesNotAppliedCard: FC<PlaceCardProps> = ({ onPress, loading }) => (
@@ -164,11 +286,13 @@ const ProfileView: FC = () => {
     ]);
   }, [mutateSignout]);
 
-  const { data: profile, isPending, isRefetching, refetch } = useProfile();
+  const { data: profile, isPending, isRefetching } = useProfile();
+  const { data: summary, isLoading: isSummaryLoading } = useProfileSummary();
 
+  // prefix match: the profile and, while it's enabled, its summary
   const handleRefresh = useCallback(async () => {
-    await refetch();
-  }, [refetch]);
+    await queryClient.invalidateQueries({ queryKey: profileQuery.queryKey });
+  }, [queryClient]);
 
   const goToPlacePage = useCallback(() => {
     router.navigate('/profile/place/place-list');
@@ -247,7 +371,11 @@ const ProfileView: FC = () => {
           <SubscriptionNotAppliedCard />
         )}
         {isOwner ? (
-          <MyPlacesCard onPress={goToPlacePage} />
+          <MyPlacesCard
+            onPress={goToPlacePage}
+            summary={summary}
+            loading={isSummaryLoading}
+          />
         ) : (
           <MyPlacesNotAppliedCard
             onPress={handleManagePlaces}

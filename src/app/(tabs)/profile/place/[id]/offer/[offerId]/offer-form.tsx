@@ -14,6 +14,7 @@ import Dialog from '@/components/ui/dialog';
 import { END_OF_DAY, START_OF_DAY } from '@/constants';
 import { toIsoDateTime } from '@/helpers';
 import useAppTheme from '@/hooks/use-app-theme';
+import { profileSummaryQuery } from '@/hooks/use-profile';
 import { retryUnlessClientError } from '@/services/http.service';
 import LocationService from '@/services/location.service';
 import OfferService, { OfferPayload } from '@/services/offer.service';
@@ -92,6 +93,8 @@ const OfferForm: FC = () => {
   const invalidateOfferQueries = () => {
     queryClient.invalidateQueries({ queryKey: ['offers', id] });
     queryClient.invalidateQueries({ queryKey: ['place', id] });
+    // the profile's offer counts
+    queryClient.invalidateQueries({ queryKey: profileSummaryQuery.queryKey });
     // Mark stale without refetching now: the form is closing, and the next
     // open would otherwise show cached data for up to `staleTime`.
     queryClient.invalidateQueries({

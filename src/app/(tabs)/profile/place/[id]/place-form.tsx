@@ -10,6 +10,7 @@ import SelectInput from '@/components/form/select-input';
 import TextInput from '@/components/form/text-input';
 import PlaceErrorState from '@/components/ui/place-error-state';
 import useAppTheme from '@/hooks/use-app-theme';
+import { profileSummaryQuery } from '@/hooks/use-profile';
 import CategoryService from '@/services/category.service';
 import { retryUnlessClientError } from '@/services/http.service';
 import PlaceService, { PlacePayload } from '@/services/place.service';
@@ -61,6 +62,8 @@ const PlaceForm: FC = () => {
       // Prefix match: covers the public ['places'] and profile ['places', filter] lists.
       queryClient.invalidateQueries({ queryKey: ['places'] });
       queryClient.invalidateQueries({ queryKey: ['place', saved.id] });
+      // a new place adds to the counts, and an update sends it to review
+      queryClient.invalidateQueries({ queryKey: profileSummaryQuery.queryKey });
       ToastService.success(`Local ${isNew ? 'adicionado' : 'atualizado'}!`);
       router.back();
     },

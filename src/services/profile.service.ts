@@ -1,5 +1,6 @@
 import { toIsoDate } from '@/helpers';
 import ProfileModel from '@/models/profile.model';
+import ProfileSummaryModel from '@/models/profile-summary.model';
 import AuthService, { AuthIdentity } from '@/services/auth.service';
 import HttpService, { HttpError } from '@/services/http.service';
 import { useSignupStore } from '@/stores/signup.store';
@@ -93,6 +94,13 @@ const ProfileService = {
    * 404 when their sign-up stopped before `POST /profile`
    */
   get: () => HttpService.get<ProfileModel>('/profile'),
+
+  /**
+   * Counts the signed-in owner's places and offers, or the whole catalog's for an admin
+   *
+   * 403 for any other role
+   */
+  summary: () => HttpService.get<ProfileSummaryModel>('/profile/summary'),
 
   /**
    * creates the signed-in user's profile
