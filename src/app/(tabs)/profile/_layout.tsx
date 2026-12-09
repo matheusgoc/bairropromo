@@ -51,6 +51,10 @@ const ProfileLayout: FC = () => {
         options={{ title: 'Associar Membros' }}
       />
       <Stack.Screen
+        name="place/[id]/place-code"
+        options={{ title: 'Validar Código' }}
+      />
+      <Stack.Screen
         name="place/[id]/location/location-list"
         options={({ route }) => ({
           title: 'Unidades',

@@ -21,4 +21,12 @@ export interface CustomerOfferCodeModel {
   offer: CustomerOfferModel;
 }
 
+/** `PATCH /places/{id}/codes/validate`: the code the place just accepted. */
+export interface CustomerOfferValidationModel {
+  code: string;
+  customer: { id: string; name: string };
+  // The customer's application, now `used`
+  offer: CustomerOfferModel;
+}
+
 export default CustomerOfferModel;

@@ -173,6 +173,13 @@ const PlaceView: FC = () => {
     });
   };
 
+  const validateCode = () => {
+    router.navigate({
+      pathname: '../[id]/place-code',
+      params: { id },
+    });
+  };
+
   const editLogo = pickLogo;
 
   const editPhoto = pickPhoto;
@@ -306,6 +313,16 @@ const PlaceView: FC = () => {
         )}
         <List.Section>
           <List.Subheader>Promoções</List.Subheader>
+          {place.published && ( // the API only accepts codes while the place is published
+            <Button
+              mode="contained"
+              icon="qrcode-scan"
+              onPress={validateCode}
+              style={{ marginHorizontal: 20, marginTop: 10 }}
+            >
+              Validar Código
+            </Button>
+          )}
           {place.offers?.length ? (
             place.offers.map((offer, i, offers) => (
               <View key={offer.id} style={{ marginLeft: 20, marginRight: 5 }}>

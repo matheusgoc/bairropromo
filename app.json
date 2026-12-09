@@ -31,6 +31,14 @@
     "plugins": [
       "expo-router",
       [
+        "expo-camera",
+        {
+          "cameraPermission": "O Bairro Promo precisa acessar sua câmera para ler o QR Code das promoções dos clientes.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
         "expo-image-picker",
         {
           "photosPermission": "O Bairro Promo precisa acessar sua galeria para você escolher a foto do seu estabelecimento."

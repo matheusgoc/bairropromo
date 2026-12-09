@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
-import HttpService from '@/services/http.service';
-import CustomerOfferService from './customer-offer.service';
+import HttpService, { HttpError } from '@/services/http.service';
+import { SessionExpiredError } from '@/services/session.service';
+import CustomerOfferService, {
+  describeCodeValidationError,
+} from './customer-offer.service';
 
 // Keep the network and the session out of these tests.
 jest.mock('@/services/session.service', () => ({
@@ -62,5 +65,61 @@ describe('CustomerOfferService.apply / unapply', () => {
     expect(mockPatch).toHaveBeenCalledWith(
       '/places/p%201/offers/o%2F1/unapply',
     );
+  });
+});
+
+describe('CustomerOfferService.validate', () => {
+  it("sends the code to the place's validation", async () => {
+    await CustomerOfferService.validate('p 1', '012345');
+
+    expect(mockPatch).toHaveBeenCalledWith('/places/p%201/codes/validate', {
+      code: '012345',
+    });
+  });
+});
+
+describe('describeCodeValidationError', () => {
+  const titleOf = (error: unknown) => describeCodeValidationError(error)?.title;
+  const badRequest = (code: string) => new HttpError(400, 'HTTP 400', { code });
+
+  it('asks for the current code when it is unknown, expired or replaced', () => {
+    expect(titleOf(new HttpError(404, 'HTTP 404'))).toBe(
+      'Código não encontrado',
+    );
+  });
+
+  it('tells a used code apart', () => {
+    expect(titleOf(new HttpError(409, 'HTTP 409'))).toBe('Código já utilizado');
+  });
+
+  it('explains an offer that takes no codes anymore', () => {
+    expect(titleOf(badRequest('OFFER_NOT_AVAILABLE'))).toBe(
+      'Promoção indisponível',
+    );
+  });
+
+  it("explains the customer's inactive subscription", () => {
+    expect(titleOf(badRequest('CUSTOMER_NOT_SUBSCRIBED'))).toBe(
+      'Assinatura inativa',
+    );
+  });
+
+  it('explains a code that is not 6 digits', () => {
+    expect(titleOf(badRequest('FIELD_INVALID'))).toBe('Código inválido');
+  });
+
+  it('explains a place the user does not manage', () => {
+    expect(titleOf(new HttpError(403, 'HTTP 403'))).toBe('Acesso negado');
+  });
+
+  it('falls back to a general error', () => {
+    const general = 'Não foi possível validar o código';
+    expect(titleOf(new HttpError(500, 'HTTP 500'))).toBe(general);
+    expect(titleOf(badRequest('SOMETHING_ELSE'))).toBe(general);
+    expect(titleOf(new TypeError('Network request failed'))).toBe(general);
+  });
+
+  it('says nothing about an expired session, which is handled elsewhere', () => {
+    expect(describeCodeValidationError(new SessionExpiredError())).toBeNull();
   });
 });
