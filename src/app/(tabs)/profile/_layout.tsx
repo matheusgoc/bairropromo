@@ -18,6 +18,14 @@ const ProfileLayout: FC = () => {
         options={{ title: 'Alterar Senha' }}
       />
       <Stack.Screen
+        name="profile-email"
+        options={{ title: 'Alterar E-mail' }}
+      />
+      <Stack.Screen
+        name="profile-email-code"
+        options={{ title: 'Confirmar E-mail' }}
+      />
+      <Stack.Screen
         name="place/place-list"
         options={{
           title: 'Meus Locais',

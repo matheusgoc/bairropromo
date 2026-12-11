@@ -399,6 +399,14 @@ const ProfileView: FC = () => {
           Alterar minha senha
         </Button>
         <Button
+          icon="email-edit-outline"
+          mode="outlined"
+          onPress={() => router.navigate('/profile/profile-email')}
+          style={{ marginTop: 12 }}
+        >
+          Alterar meu e-mail
+        </Button>
+        <Button
           icon="logout"
           onPress={handleSignOut}
           loading={isSigningOut}

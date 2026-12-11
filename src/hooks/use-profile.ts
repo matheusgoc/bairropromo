@@ -4,11 +4,12 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { useAuth } from '@/hooks/use-auth';
 import { retryUnlessClientError } from '@/services/http.service';
 import ProfileService from '@/services/profile.service';
+import { useAuthStore } from '@/stores/auth.store';
 import { useSignupStore } from '@/stores/signup.store';
 
 // the signed-in user's profile - GET /profile
@@ -65,4 +66,32 @@ export function useCompletePendingSignup() {
   useEffect(() => {
     if (isSignedIn && hasSignup && isIdle) mutate();
   }, [isSignedIn, hasSignup, isIdle, mutate]);
+}
+
+/**
+ * saves the ID token's email on the profile when they differ - PATCH /profile/email
+ * e.g. the app closed between an email change's confirmation and its `PATCH /profile/email`
+ *
+ * checks once per ID token, once the profile is loaded: a token renewal checks again,
+ * a profile saved by the email change screen doesn't (its old token would make a useless request)
+ * with matching emails, it makes no request
+ */
+export function useSyncProfileEmail() {
+  const queryClient = useQueryClient();
+  const idToken = useAuthStore((s) => s.session?.idToken);
+  const { data: profile } = useProfile();
+  const checkedToken = useRef<string | null>(null);
+
+  const { mutate } = useMutation({
+    mutationFn: ProfileService.syncEmail,
+    onSuccess: (synced) => {
+      if (synced) queryClient.setQueryData(profileQuery.queryKey, synced);
+    },
+  });
+
+  useEffect(() => {
+    if (!idToken || !profile || checkedToken.current === idToken) return;
+    checkedToken.current = idToken;
+    mutate(profile);
+  }, [idToken, profile, mutate]);
 }

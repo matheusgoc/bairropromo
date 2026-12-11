@@ -193,6 +193,96 @@ describe('ProfileService.convert', () => {
   });
 });
 
+describe('profile email', () => {
+  const patch = jest.mocked(HttpService.patch);
+  const getIdentity = jest.mocked(AuthService.getIdentity);
+
+  const profile: ProfileModel = {
+    id: 'u1',
+    name: 'Ana Souza',
+    email: 'ana@example.com',
+    role: 'customer',
+    subscriptionStatus: 'not_applied',
+  };
+  const changed: ProfileModel = { ...profile, email: 'ana.lima@example.com' };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  describe('ProfileService.updateEmail', () => {
+    it('requests PATCH /profile/email with the trimmed email', async () => {
+      patch.mockResolvedValueOnce(changed);
+
+      await expect(
+        ProfileService.updateEmail(' ana.lima@example.com '),
+      ).resolves.toBe(changed);
+      expect(patch).toHaveBeenCalledWith('/profile/email', {
+        email: 'ana.lima@example.com',
+      });
+    });
+
+    it('throws when the email is not confirmed on Cognito', async () => {
+      patch.mockRejectedValueOnce(
+        new HttpError(400, 'HTTP 400', { code: 'EMAIL_NOT_CONFIRMED' }),
+      );
+
+      await expect(
+        ProfileService.updateEmail('ana.lima@example.com'),
+      ).rejects.toMatchObject({ status: 400, code: 'EMAIL_NOT_CONFIRMED' });
+    });
+  });
+
+  describe('ProfileService.syncEmail', () => {
+    it('makes no request when the ID token has the same email', async () => {
+      getIdentity.mockResolvedValueOnce({
+        name: 'Ana Souza',
+        email: ' ANA@example.com ',
+      });
+
+      await expect(ProfileService.syncEmail(profile)).resolves.toBeNull();
+      expect(patch).not.toHaveBeenCalled();
+    });
+
+    it("saves the ID token's email when it differs", async () => {
+      getIdentity.mockResolvedValueOnce({
+        name: 'Ana Souza',
+        email: 'ana.lima@example.com',
+      });
+      patch.mockResolvedValueOnce(changed);
+
+      await expect(ProfileService.syncEmail(profile)).resolves.toBe(changed);
+      expect(patch).toHaveBeenCalledWith('/profile/email', {
+        email: 'ana.lima@example.com',
+      });
+    });
+
+    it('returns null when the token predates a newer change (EMAIL_NOT_CONFIRMED)', async () => {
+      getIdentity.mockResolvedValueOnce({
+        name: 'Ana Souza',
+        email: 'ana.lima@example.com',
+      });
+      patch.mockRejectedValueOnce(
+        new HttpError(400, 'HTTP 400', { code: 'EMAIL_NOT_CONFIRMED' }),
+      );
+
+      await expect(ProfileService.syncEmail(profile)).resolves.toBeNull();
+    });
+
+    it('throws other errors', async () => {
+      getIdentity.mockResolvedValueOnce({
+        name: 'Ana Souza',
+        email: 'ana.lima@example.com',
+      });
+      patch.mockRejectedValueOnce(new HttpError(500, 'HTTP 500'));
+
+      await expect(ProfileService.syncEmail(profile)).rejects.toMatchObject({
+        status: 500,
+      });
+    });
+  });
+});
+
 describe('ProfileService.summary', () => {
   const get = jest.mocked(HttpService.get);
 

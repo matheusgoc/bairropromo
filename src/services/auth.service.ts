@@ -3,6 +3,7 @@ import {
   autoSignIn,
   confirmResetPassword,
   confirmSignUp,
+  confirmUserAttribute,
   fetchAuthSession,
   resendSignUpCode,
   resetPassword,
@@ -10,6 +11,7 @@ import {
   signOut,
   signUp,
   updatePassword,
+  updateUserAttribute,
   updateUserAttributes,
 } from 'aws-amplify/auth';
 import { cognitoUserPoolsTokenProvider } from 'aws-amplify/auth/cognito';
@@ -27,6 +29,8 @@ export const TOO_MANY_REQUESTS_ERROR = 'TooManyRequestsException';
 export const LIMIT_EXCEEDED_ERROR = 'LimitExceededException';
 export const TOO_MANY_FAILED_ATTEMPTS_ERROR = 'TooManyFailedAttemptsException';
 export const INVALID_PARAMETER_ERROR = 'InvalidParameterException';
+// the email belongs to another account
+export const ALIAS_EXISTS_ERROR = 'AliasExistsException';
 export const USER_ALREADY_AUTHENTICATED_ERROR =
   'UserAlreadyAuthenticatedException';
 // thrown by Amplify itself when it holds no tokens (e.g. the refresh token expired)
@@ -58,6 +62,39 @@ export const isTooManyAttemptsError = (error: Error): boolean =>
 export const isSessionEndedError = (error: Error): boolean =>
   error.name === USER_UNAUTHENTICATED_ERROR ||
   (error.name === NOT_AUTHORIZED_ERROR && /revoked/i.test(error.message));
+
+export interface ErrorMessage {
+  title: string;
+  message?: string;
+}
+
+/**
+ * What to tell the user when an email change fails, on its request or its confirmation
+ *
+ * check `isSessionEndedError` first: it needs the session expired flow, not a message
+ * an expired code is handled by the code screen, which sends a new one
+ */
+export const describeEmailChangeError = (error: Error): ErrorMessage => {
+  if (isTooManyAttemptsError(error)) {
+    return {
+      title: 'Muitas tentativas.',
+      message: 'Aguarde alguns minutos e tente novamente.',
+    };
+  }
+  switch (error.name) {
+    case ALIAS_EXISTS_ERROR:
+      return { title: 'Este e-mail já está em uso por outra conta.' };
+    case INVALID_PARAMETER_ERROR:
+      return { title: 'E-mail inválido.' };
+    case CODE_MISMATCH_ERROR:
+      return { title: 'Código inválido. Verifique e tente novamente.' };
+    default:
+      return {
+        title: 'Não foi possível alterar seu e-mail.',
+        message: 'Tente novamente.',
+      };
+  }
+};
 
 // errors thrown on a token refresh that ended the session: Amplify clears its tokens
 // (an expired refresh token is NotAuthorizedException, which Amplify returns as no tokens)
@@ -291,6 +328,33 @@ const AuthService = {
    */
   updateName: async (name: string): Promise<void> => {
     await updateUserAttributes({ userAttributes: { name } });
+  },
+
+  /**
+   * Requests a change of the signed-in user's email: Cognito emails a 6-digit code to the new one
+   *
+   * the pool keeps the original email (keepOriginal): the current email stays the active one,
+   * for sign-in and every message, until the new one is confirmed. An unconfirmed change never
+   * takes effect, so nothing is stored about it
+   *
+   * calling it again with the same email sends a new code to it; with another email, it replaces the change
+   */
+  requestEmailChange: async (email: string): Promise<void> => {
+    await updateUserAttribute({
+      userAttribute: { attributeKey: 'email', value: email.trim() },
+    });
+  },
+
+  /**
+   * Confirms the email change with the code sent to the new email, which becomes the account's
+   *
+   * the current ID token keeps the old email until it's renewed
+   */
+  confirmEmailChange: async (code: string): Promise<void> => {
+    await confirmUserAttribute({
+      userAttributeKey: 'email',
+      confirmationCode: code,
+    });
   },
 
   /**

@@ -2,12 +2,17 @@ import { Tabs } from 'expo-router';
 import { FC } from 'react';
 import { Icon } from 'react-native-paper';
 
-import { useCompletePendingSignup } from '@/hooks/use-profile';
+import {
+  useCompletePendingSignup,
+  useSyncProfileEmail,
+} from '@/hooks/use-profile';
 
 const TabsLayout: FC = () => {
   // Entering the tabs creates the  profile of a incomplete sign-up that stopped between
   // the Cognito sign-in and `POST /profile`, when the signup store still has it
   useCompletePendingSignup();
+  // and saves a confirmed email change the profile missed (app closed before `PATCH /profile/email`)
+  useSyncProfileEmail();
 
   return (
     <Tabs screenOptions={{ headerShown: false }}>

@@ -1,16 +1,19 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import {
   confirmResetPassword,
+  confirmUserAttribute,
   fetchAuthSession,
   resetPassword,
   signIn,
   signOut,
   updatePassword,
+  updateUserAttribute,
   updateUserAttributes,
 } from 'aws-amplify/auth';
 import { cognitoUserPoolsTokenProvider } from 'aws-amplify/auth/cognito';
 
 import AuthService, {
+  describeEmailChangeError,
   isSessionEndedError,
   isTooManyAttemptsError,
 } from './auth.service';
@@ -19,6 +22,7 @@ jest.mock('aws-amplify/auth', () => ({
   autoSignIn: jest.fn(),
   confirmResetPassword: jest.fn(),
   confirmSignUp: jest.fn(),
+  confirmUserAttribute: jest.fn(),
   fetchAuthSession: jest.fn(),
   resendSignUpCode: jest.fn(),
   resetPassword: jest.fn(),
@@ -26,6 +30,7 @@ jest.mock('aws-amplify/auth', () => ({
   signOut: jest.fn(),
   signUp: jest.fn(),
   updatePassword: jest.fn(),
+  updateUserAttribute: jest.fn(),
   updateUserAttributes: jest.fn(),
 }));
 jest.mock('aws-amplify/auth/cognito', () => ({
@@ -288,6 +293,69 @@ describe('AuthService.updateName', () => {
 
     await expect(AuthService.updateName('Ana Lima')).rejects.toMatchObject({
       name: 'NotAuthorizedException',
+    });
+  });
+});
+
+describe('AuthService.requestEmailChange', () => {
+  const mockUpdate = jest.mocked(updateUserAttribute);
+
+  it('requests the trimmed email for the email attribute', async () => {
+    await AuthService.requestEmailChange(' ana.lima@example.com ');
+
+    expect(mockUpdate).toHaveBeenCalledWith({
+      userAttribute: { attributeKey: 'email', value: 'ana.lima@example.com' },
+    });
+  });
+
+  it('throws Cognito errors as is', async () => {
+    mockUpdate.mockRejectedValueOnce(cognitoError('AliasExistsException'));
+
+    await expect(
+      AuthService.requestEmailChange('ana.lima@example.com'),
+    ).rejects.toMatchObject({ name: 'AliasExistsException' });
+  });
+});
+
+describe('AuthService.confirmEmailChange', () => {
+  const mockConfirm = jest.mocked(confirmUserAttribute);
+
+  it('confirms the email attribute with the code', async () => {
+    await AuthService.confirmEmailChange('123456');
+
+    expect(mockConfirm).toHaveBeenCalledWith({
+      userAttributeKey: 'email',
+      confirmationCode: '123456',
+    });
+  });
+
+  it('throws Cognito errors as is', async () => {
+    mockConfirm.mockRejectedValueOnce(cognitoError('CodeMismatchException'));
+
+    await expect(
+      AuthService.confirmEmailChange('000000'),
+    ).rejects.toMatchObject({ name: 'CodeMismatchException' });
+  });
+});
+
+describe('describeEmailChangeError', () => {
+  it.each([
+    ['TooManyRequestsException', 'Muitas tentativas.'],
+    ['LimitExceededException', 'Muitas tentativas.'],
+    ['AliasExistsException', 'Este e-mail já está em uso por outra conta.'],
+    ['InvalidParameterException', 'E-mail inválido.'],
+    ['CodeMismatchException', 'Código inválido. Verifique e tente novamente.'],
+    ['NetworkError', 'Não foi possível alterar seu e-mail.'],
+  ])('describes %s', (name, title) => {
+    expect(describeEmailChangeError(cognitoError(name)).title).toBe(title);
+  });
+
+  it('asks to wait after too many attempts', () => {
+    expect(
+      describeEmailChangeError(cognitoError('LimitExceededException')),
+    ).toEqual({
+      title: 'Muitas tentativas.',
+      message: 'Aguarde alguns minutos e tente novamente.',
     });
   });
 });

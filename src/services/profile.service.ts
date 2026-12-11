@@ -40,7 +40,7 @@ export function toSignupDto(form: ProfileFormPayload): SignupDto {
   };
 }
 
-// PUT /profile body (the email has its own flow)
+// PUT /profile body (the email has its own flow: PATCH /profile/email)
 export type ProfileUpdateDto = Omit<SignupDto, 'email'>;
 
 // maps the profile form to the API's `PUT /profile` body
@@ -54,7 +54,7 @@ export function toProfileUpdateDto(form: ProfileFormPayload): ProfileUpdateDto {
   };
 }
 
-const sameEmail = (a?: string | null, b?: string | null) =>
+export const sameEmail = (a?: string | null, b?: string | null) =>
   !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
 
 const isHttpStatus = (error: unknown, status: number) =>
@@ -187,6 +187,43 @@ const ProfileService = {
     );
     await AuthService.updateName(profile.name);
     return profile;
+  },
+
+  /**
+   * saves the signed-in user's new email on their profile - PATCH /profile/email
+   *
+   * the API takes it only once Cognito holds it as the user's confirmed email:
+   * 400 EMAIL_NOT_CONFIRMED otherwise. Repeating it answers 200 again
+   */
+  updateEmail: (email: string) =>
+    HttpService.patch<ProfileModel>('/profile/email', { email: email.trim() }),
+
+  /**
+   * brings the profile's email in line with Cognito's, e.g. when the app closed
+   * between an email change's confirmation and `PATCH /profile/email`
+   *
+   * compares the ID token's email with the profile's: no request when they match
+   * the pool keeps the original email until a new one is confirmed (keepOriginal),
+   * so the token only ever holds a confirmed email
+   *
+   * null when nothing changed, including a 400 EMAIL_NOT_CONFIRMED:
+   * the token predates a newer change (e.g. made on another device), and its refresh fixes it
+   */
+  syncEmail: async (profile: ProfileModel): Promise<ProfileModel | null> => {
+    const { email } = await AuthService.getIdentity();
+    if (sameEmail(email, profile.email)) return null;
+    try {
+      return await ProfileService.updateEmail(email);
+    } catch (error) {
+      if (
+        error instanceof HttpError &&
+        error.status === 400 &&
+        error.code === 'EMAIL_NOT_CONFIRMED'
+      ) {
+        return null;
+      }
+      throw error;
+    }
   },
 
   /**
